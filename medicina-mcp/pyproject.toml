@@ -9,7 +9,7 @@ description = "Servidor MCP de Medicina para Robotín usando Python, FastMCP y S
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp>=1.25.0",
+    "mcp>=1.25.0,<2.0.0",
     "janus-swi>=1.5.0",
     "PyJWT[crypto]>=2.10.0",
     "cryptography>=44.0.0",
