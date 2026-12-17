@@ -1,0 +1,38 @@
+services:
+  citas-db:
+    image: postgres:16
+    container_name: robotin-citas-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-robotin_citas_db}
+      POSTGRES_USER: ${POSTGRES_USER:-citas_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definir POSTGRES_PASSWORD en .env}
+      CITAS_APP_PASSWORD: ${CITAS_APP_PASSWORD:?Definir CITAS_APP_PASSWORD en .env}
+      TZ: America/Guatemala
+      PGTZ: America/Guatemala
+    command:
+      - postgres
+      - -c
+      - timezone=America/Guatemala
+    ports:
+      - "${CITAS_DB_PORT:-5433}:5432"
+    volumes:
+      - robotin_citas_pgdata:/var/lib/postgresql/data
+      - ./citas.sql:/docker-entrypoint-initdb.d/01-citas.sql:ro
+      - ./docker/init/02-configurar-usuario.sh:/docker-entrypoint-initdb.d/02-configurar-usuario.sh:ro
+      - ./tests:/tests:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-citas_admin} -d ${POSTGRES_DB:-robotin_citas_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - robotin_citas_net
+
+volumes:
+  robotin_citas_pgdata:
+    name: robotin_citas_pgdata
+
+networks:
+  robotin_citas_net:
+    name: robotin_citas_net
