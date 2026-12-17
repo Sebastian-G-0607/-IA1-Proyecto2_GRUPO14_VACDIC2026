@@ -15,10 +15,12 @@ def _bootstrap_swipl_env() -> None:
     """Detecta SWI-Prolog en PATH para que janus_swi funcione en Windows y Linux."""
     swipl_bin = shutil.which("swipl")
     if swipl_bin:
-        swipl_dir = Path(swipl_bin).resolve().parent
-        swipl_home = swipl_dir.parent
-        if (swipl_home / "boot.prc").exists() or (swipl_home / "swipl.home").exists():
-            os.environ.setdefault("SWI_HOME_DIR", str(swipl_home))
+        resolved = Path(swipl_bin).resolve()
+        swipl_dir = resolved.parent
+        for candidate in resolved.parents[:4]:
+            if (candidate / "boot.prc").exists():
+                os.environ.setdefault("SWI_HOME_DIR", str(candidate))
+                break
         if os.name == "nt" and hasattr(os, "add_dll_directory"):
             os.add_dll_directory(str(swipl_dir))
 

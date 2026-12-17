@@ -2,6 +2,7 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    SWI_HOME_DIR=/usr/lib/swi-prolog \
     PORT=8001 \
     HOST=0.0.0.0
 
