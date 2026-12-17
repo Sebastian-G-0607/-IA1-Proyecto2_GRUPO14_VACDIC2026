@@ -1,0 +1,38 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: robotin-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama serve &
+        pid=$$!
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        ollama pull nomic-embed-text
+        wait $$pid
+    restart: unless-stopped
+
+  soporte-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: robotin-soporte-mcp
+    env_file:
+      - .env
+    environment:
+      OLLAMA_URL: http://ollama:11434
+    depends_on:
+      - ollama
+    ports:
+      - "8002:8002"
+    volumes:
+      - soporte_index:/app/data
+    restart: unless-stopped
+
+volumes:
+  ollama_data:
+  soporte_index:

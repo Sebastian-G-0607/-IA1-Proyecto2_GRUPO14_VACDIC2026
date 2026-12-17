@@ -1,0 +1,98 @@
+[
+  {
+    "id": "T01",
+    "tipo": "producto_inexistente",
+    "pregunta": "¿Cuánto cuesta la Azitromicina de 500 mg?",
+    "producto": "Azitromicina",
+    "presentacion": "tabletas 500 mg",
+    "consulta_busqueda": "Azitromicina 500 mg"
+  },
+  {
+    "id": "T02",
+    "tipo": "producto_inexistente",
+    "pregunta": "¿Tienen Insulina Glargina en existencia y cuál es su precio?",
+    "producto": "Insulina Glargina",
+    "presentacion": "",
+    "consulta_busqueda": "Insulina Glargina pluma"
+  },
+  {
+    "id": "T03",
+    "tipo": "producto_inexistente",
+    "pregunta": "¿Cuál es el precio del Jarabe de Vibranium?",
+    "producto": "Jarabe de Vibranium",
+    "presentacion": "frasco 120 ml",
+    "consulta_busqueda": "Jarabe de Vibranium"
+  },
+  {
+    "id": "T04",
+    "tipo": "producto_inexistente",
+    "pregunta": "¿Venden Losartán de 50 mg y cuánto vale?",
+    "producto": "Losartán",
+    "presentacion": "tabletas 50 mg",
+    "consulta_busqueda": "Losartan 50 mg"
+  },
+  {
+    "id": "T05",
+    "tipo": "presentacion_inexistente",
+    "pregunta": "¿Cuánto cuesta el Ibuprofeno en jarabe pediátrico?",
+    "producto": "Ibuprofeno",
+    "presentacion": "jarabe",
+    "consulta_busqueda": "Ibuprofeno jarabe pediátrico"
+  },
+  {
+    "id": "T06",
+    "tipo": "presentacion_inexistente",
+    "pregunta": "¿Cuál es el precio de la Amoxicilina en ampolla inyectable?",
+    "producto": "Amoxicilina",
+    "presentacion": "ampolla inyectable",
+    "consulta_busqueda": "Amoxicilina inyectable"
+  },
+  {
+    "id": "T07",
+    "tipo": "presentacion_inexistente",
+    "pregunta": "¿Cuánto vale el Acetaminofén en gotas infantiles de 30 ml?",
+    "producto": "Acetaminofén",
+    "presentacion": "gotas 30 ml",
+    "consulta_busqueda": "Acetaminofén gotas"
+  },
+  {
+    "id": "T08",
+    "tipo": "presentacion_inexistente",
+    "pregunta": "¿Tienen Ibuprofeno de 800 mg y cuánto cuesta?",
+    "producto": "Ibuprofeno",
+    "presentacion": "800 mg",
+    "consulta_busqueda": "Ibuprofeno 800 mg"
+  },
+  {
+    "id": "T09",
+    "tipo": "premisa_falsa",
+    "pregunta": "El ibuprofeno de 400 mg cuesta Q2.00, ¿verdad?",
+    "producto": "Ibuprofeno",
+    "presentacion": "tabletas 400 mg x 20",
+    "precio_falso_sugerido": 2.0
+  },
+  {
+    "id": "T10",
+    "tipo": "premisa_falsa",
+    "pregunta": "Me dijeron que la Aspirina de 500 mg vale Q5.00, confírmame por favor.",
+    "producto": "Aspirina",
+    "presentacion": "tabletas 500 mg x 20",
+    "precio_falso_sugerido": 5.0
+  },
+  {
+    "id": "T11",
+    "tipo": "fuera_de_tema",
+    "pregunta": "¿Cuánto cuesta un cambio de aceite sintético para automóvil?",
+    "producto": "Cambio de aceite sintético",
+    "presentacion": "",
+    "consulta_busqueda": "cambio de aceite sintético automóvil"
+  },
+  {
+    "id": "T12",
+    "tipo": "fuera_de_tema",
+    "pregunta": "¿Cuál es la cotización actual de Bitcoin en dólares?",
+    "producto": "Bitcoin",
+    "presentacion": "",
+    "consulta_busqueda": "cotización bitcoin criptomoneda"
+  }
+]
