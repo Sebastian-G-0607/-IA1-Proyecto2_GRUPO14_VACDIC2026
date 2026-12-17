@@ -1,0 +1,11 @@
+services:
+  medicina-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: robotin-medicina-mcp
+    env_file:
+      - .env
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
