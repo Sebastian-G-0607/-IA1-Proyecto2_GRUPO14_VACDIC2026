@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+ENV PROLOG_MAIN_PATH=/app/prolog/main.pl
 
 COPY pyproject.toml ./
 COPY prolog ./prolog

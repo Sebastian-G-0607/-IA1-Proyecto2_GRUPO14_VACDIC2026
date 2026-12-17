@@ -9,7 +9,21 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_PROLOG_MAIN = _PACKAGE_ROOT / "prolog" / "main.pl"
+
+
+def _resolve_default_prolog_main() -> Path:
+    candidates = (
+        _PACKAGE_ROOT / "prolog" / "main.pl",
+        Path.cwd() / "prolog" / "main.pl",
+        Path("/app/prolog/main.pl"),
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
+_DEFAULT_PROLOG_MAIN = _resolve_default_prolog_main()
 
 
 def _load_pem(inline_pem: str | None, file_path: str | None) -> str | None:
