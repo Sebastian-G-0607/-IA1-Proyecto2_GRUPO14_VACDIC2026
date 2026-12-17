@@ -1,0 +1,6 @@
+secrets/
+keys/
+*.pem
+*.key
+credentials*.json
+*service*account*.json

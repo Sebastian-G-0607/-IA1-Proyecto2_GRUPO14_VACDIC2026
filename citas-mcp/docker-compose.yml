@@ -29,6 +29,54 @@ services:
     networks:
       - robotin_citas_net
 
+  citas-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: robotin-citas-mcp
+    restart: unless-stopped
+    depends_on:
+      citas-db:
+        condition: service_healthy
+    environment:
+      TZ: America/Guatemala
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: ${MCP_PORT:-8005}
+      MCP_JSON_RESPONSE: ${MCP_JSON_RESPONSE:-true}
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-http://localhost:6274,http://127.0.0.1:6274,http://localhost:8501,http://127.0.0.1:8501}
+      CITAS_PG_HOST: citas-db
+      CITAS_PG_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-robotin_citas_db}
+      CITAS_APP_USER: robotin_citas
+      CITAS_APP_PASSWORD: ${CITAS_APP_PASSWORD:?Definir CITAS_APP_PASSWORD en .env}
+      JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-}
+      JWT_PUBLIC_KEY_PEM: ${JWT_PUBLIC_KEY_PEM:-}
+      JWT_ISSUER: ${JWT_ISSUER:-robotin-mcp-client}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-}
+      JWT_LEEWAY_SECONDS: ${JWT_LEEWAY_SECONDS:-0}
+      GOOGLE_CALENDAR_CREDENTIALS_PATH: ${GOOGLE_CALENDAR_CREDENTIALS_PATH:-}
+      GOOGLE_CALENDAR_CREDENTIALS_JSON: ${GOOGLE_CALENDAR_CREDENTIALS_JSON:-}
+      GOOGLE_CALENDAR_SUCURSALES_JSON: ${GOOGLE_CALENDAR_SUCURSALES_JSON:-}
+      GOOGLE_CALENDAR_SUCURSALES_PATH: ${GOOGLE_CALENDAR_SUCURSALES_PATH:-}
+      POLITICA_CANCELACION_HORAS_MINIMAS: ${POLITICA_CANCELACION_HORAS_MINIMAS:-2}
+    ports:
+      - "${MCP_PORT:-8005}:${MCP_PORT:-8005}"
+    volumes:
+      - ./secrets:/app/secrets:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, socket; s = socket.create_connection(('127.0.0.1', int(os.getenv('MCP_PORT', '8005'))), 2); s.close()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - robotin_citas_net
+
 volumes:
   robotin_citas_pgdata:
     name: robotin_citas_pgdata

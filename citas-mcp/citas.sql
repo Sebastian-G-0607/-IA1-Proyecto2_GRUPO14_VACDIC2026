@@ -167,6 +167,44 @@ EXCEPTION
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.obtener_bloques_ocupados_sucursal(
+  p_sucursal_id BIGINT,
+  p_inicio TIMESTAMPTZ,
+  p_fin TIMESTAMPTZ
+)
+RETURNS TABLE (
+  fecha_inicio TIMESTAMPTZ,
+  fecha_fin TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF public.app_rol_actual() IS NULL THEN
+    RETURN;
+  END IF;
+
+  IF p_sucursal_id IS NULL
+     OR p_sucursal_id <= 0
+     OR p_inicio IS NULL
+     OR p_fin IS NULL
+     OR p_fin <= p_inicio THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT c.fecha_inicio, c.fecha_fin
+  FROM public.cita c
+  WHERE c.sucursal_id = p_sucursal_id
+    AND c.estado <> 'cancelada'
+    AND pg_catalog.tstzrange(c.fecha_inicio, c.fecha_fin, '[)')
+        && pg_catalog.tstzrange(p_inicio, p_fin, '[)')
+  ORDER BY c.fecha_inicio;
+END;
+$$;
+
 -- -----------------------------------------------------------------------------
 -- 4. Trigger de control de actualizaciones y transiciones de estado en cita
 -- -----------------------------------------------------------------------------
@@ -204,9 +242,23 @@ BEGIN
          OR NEW.sucursal_id IS DISTINCT FROM OLD.sucursal_id
          OR NEW.fecha_inicio IS DISTINCT FROM OLD.fecha_inicio
          OR NEW.fecha_fin IS DISTINCT FROM OLD.fecha_fin
-         OR NEW.asistencia IS DISTINCT FROM OLD.asistencia
-         OR NEW.google_calendar_event_id IS DISTINCT FROM OLD.google_calendar_event_id THEN
+         OR NEW.asistencia IS DISTINCT FROM OLD.asistencia THEN
         RAISE EXCEPTION 'Un cliente solo puede cancelar su cita sin modificar otros campos'
+          USING ERRCODE = '42501';
+      END IF;
+
+      -- Permite asociar google_calendar_event_id únicamente una vez, durante la misma
+      -- transacción de creación de la cita, sin alterar ningún otro campo.
+      IF NEW.estado = 'programada'
+         AND OLD.google_calendar_event_id IS NULL
+         AND NEW.google_calendar_event_id IS NOT NULL
+         AND pg_catalog.age(OLD.xmin) = 0 THEN
+        NEW.actualizado_en := now();
+        RETURN NEW;
+      END IF;
+
+      IF NEW.google_calendar_event_id IS DISTINCT FROM OLD.google_calendar_event_id THEN
+        RAISE EXCEPTION 'Un cliente no puede modificar el identificador de Google Calendar'
           USING ERRCODE = '42501';
       END IF;
 
@@ -280,6 +332,7 @@ REVOKE ALL ON SEQUENCE public.servicio_id_seq, public.horario_atencion_id_seq, p
 REVOKE ALL ON FUNCTION public.app_rol_actual() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.app_cliente_id_actual() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.app_sucursal_id_actual() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.obtener_bloques_ocupados_sucursal(BIGINT, TIMESTAMPTZ, TIMESTAMPTZ) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.validar_actualizacion_cita() FROM PUBLIC;
 
 GRANT USAGE ON SCHEMA public TO robotin_citas;
@@ -290,6 +343,7 @@ GRANT USAGE, SELECT ON SEQUENCE public.cita_id_seq TO robotin_citas;
 GRANT EXECUTE ON FUNCTION public.app_rol_actual() TO robotin_citas;
 GRANT EXECUTE ON FUNCTION public.app_cliente_id_actual() TO robotin_citas;
 GRANT EXECUTE ON FUNCTION public.app_sucursal_id_actual() TO robotin_citas;
+GRANT EXECUTE ON FUNCTION public.obtener_bloques_ocupados_sucursal(BIGINT, TIMESTAMPTZ, TIMESTAMPTZ) TO robotin_citas;
 
 -- -----------------------------------------------------------------------------
 -- 6. Seguridad a nivel de filas (RLS) en cita
@@ -357,8 +411,11 @@ CREATE POLICY cita_update_cliente ON public.cita
   WITH CHECK (
     (SELECT public.app_rol_actual()) = 'cliente'
     AND cliente_id = (SELECT public.app_cliente_id_actual())
-    AND estado = 'cancelada'
     AND asistencia IS NULL
+    AND (
+      estado = 'cancelada'
+      OR (estado = 'programada' AND google_calendar_event_id IS NOT NULL)
+    )
   );
 
 DROP POLICY IF EXISTS cita_update_farmaceutico ON public.cita;
