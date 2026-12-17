@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+secrets/
+**/secrets/
+keys/
+**/keys/
+*.pem
+*.key
+credentials*.json
+*service*account*.json

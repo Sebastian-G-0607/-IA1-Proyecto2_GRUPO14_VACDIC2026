@@ -1,20 +1,32 @@
-# Base de datos de Citas (`citas-mcp`)
+# Servidor MCP y Base de Datos de Citas (`citas-mcp`)
 
-Base de datos PostgreSQL independiente para la gestión de citas del asistente farmacéutico **Robotín**. Almacena los servicios disponibles, los horarios de atención por sucursal y las citas reservadas, manteniendo referencias externas (`cliente_id` y `sucursal_id`) sin llaves foráneas hacia la base de datos principal de la farmacia.
+Módulo independiente de gestión de citas para el asistente inteligente de farmacia **Robotín**. Incluye:
 
-La zona horaria de referencia configurada para la base de datos, el usuario de aplicación y los valores `TIMESTAMPTZ` es `America/Guatemala`.
+- **PostgreSQL 16** con esquema aislado (`servicio`, `horario_atencion`, `cita`), exclusión GiST contra traslapes, usuario de aplicación `robotin_citas` y seguridad a nivel de filas (RLS).
+- **Servidor MCP en Python** con transporte **Streamable HTTP** en `/mcp` (puerto predeterminado `8005`), autenticación **JWT RS256** (solo clave pública), validación de `Origin`, autorización por rol, integración con **PostgreSQL** (`psycopg`) y **Google Calendar API** (cuenta de servicio).
+
+Todas las operaciones de fechas y horarios utilizan la zona horaria `America/Guatemala`.
 
 ## Estructura del módulo
 
-- `citas.sql`: esquema principal (`servicio`, `horario_atencion`, `cita`), extensión `btree_gist`, restricción de exclusión, índices, usuario `robotin_citas`, permisos mínimos, funciones de contexto, trigger de transiciones y políticas RLS.
-- `docker-compose.yml`: servicio PostgreSQL 16 aislado (contenedor `robotin-citas-db`, puerto `5433` por defecto).
-- `.env.example`: plantilla de variables de entorno sin credenciales reales.
-- `docker/init/02-configurar-usuario.sh`: asigna la contraseña del usuario `robotin_citas` desde la variable de entorno `CITAS_APP_PASSWORD` durante la inicialización del contenedor.
-- `tests/`: datos ficticios separados del esquema principal y suite reproducible de pruebas de integridad, RLS, exclusión y concurrencia.
+- `citas.sql`: esquema PostgreSQL, extensión `btree_gist`, restricción de exclusión, función controlada `obtener_bloques_ocupados_sucursal`, trigger de integridad y políticas RLS.
+- `docker-compose.yml`: servicios `citas-db` (PostgreSQL 16 en puerto `5433`) y `citas-mcp` (servidor MCP en puerto `8005`).
+- `Dockerfile`, `requirements.txt`, `pyproject.toml`: empaquetado e instalación de dependencias Python.
+- `.env.example`: plantilla de variables de entorno sin secretos.
+- `src/citas_mcp/`:
+  - `config.py`: carga y validación de configuración.
+  - `modelos.py`: modelos de dominio y errores controlados.
+  - `autenticacion.py`: validación JWT RS256, contrato de claims, validación de `Origin` y contexto por solicitud.
+  - `base_datos.py`: pool `psycopg` conectado exclusivamente como `robotin_citas` con contexto transaccional `SET LOCAL`.
+  - `google_calendar.py`: cliente oficial de Google Calendar v3 mediante cuenta de servicio.
+  - `servicio_citas.py`: lógica de negocio, disponibilidad combinada, validaciones, consistencia y compensación.
+  - `mcp_servidor.py`: registro de herramientas, recursos, plantillas y prompts con control de acceso por rol.
+  - `app.py`: aplicación ASGI Streamable HTTP (`/mcp`) con middleware de seguridad.
+- `tests/`: pruebas SQL/concurrencia de PostgreSQL y suite `pytest` (unitarias, negocio/RLS, concurrencia e integración con cliente MCP real).
 
-## 1. Levantar PostgreSQL
+## 1. Configuración de variables de entorno
 
-1. Desde `citas-mcp/`, crea el archivo `.env` a partir de la plantilla y define contraseñas locales seguras:
+1. Desde `citas-mcp/`, crea `.env` a partir de la plantilla:
 
    ```bash
    cp .env.example .env
@@ -26,106 +38,170 @@ La zona horaria de referencia configurada para la base de datos, el usuario de a
    Copy-Item .env.example .env
    ```
 
-2. Inicia el contenedor de PostgreSQL:
+2. Completa las variables en `.env`:
 
-   ```bash
-   docker compose up -d
-   ```
+   | Variable | Descripción | Valor por defecto |
+   | --- | --- | --- |
+   | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Credenciales administrativas para inicializar PostgreSQL | `robotin_citas_db` / `citas_admin` |
+   | `CITAS_APP_USER`, `CITAS_APP_PASSWORD` | Usuario de aplicación utilizado por el servidor MCP | `robotin_citas` |
+   | `CITAS_DB_PORT` | Puerto PostgreSQL expuesto en el host | `5433` |
+   | `MCP_PORT` | Puerto HTTP del servidor MCP | `8005` |
+   | `MCP_JSON_RESPONSE` | Devuelve respuestas `application/json` en Streamable HTTP (`true` para compatibilidad sin SSE) | `true` |
+   | `MCP_ALLOWED_ORIGINS` | Lista separada por comas de encabezados `Origin` permitidos | `http://localhost:6274,http://127.0.0.1:6274,http://localhost:8501,http://127.0.0.1:8501` |
+   | `JWT_PUBLIC_KEY_PATH` / `JWT_PUBLIC_KEY_PEM` | Clave pública RSA (PEM) para verificar tokens RS256 | `/app/secrets/jwt_public.pem` |
+   | `JWT_ISSUER` | Emisor esperado en el claim `iss` (validación obligatoria) | `robotin-mcp-client` |
+   | `JWT_AUDIENCE` | Claim `aud` opcional; vacío porque el contrato actual no incluye `aud` | *(vacío)* |
+   | `GOOGLE_CALENDAR_CREDENTIALS_PATH` / `GOOGLE_CALENDAR_CREDENTIALS_JSON` | Credenciales JSON de la cuenta de servicio | *(requerido para Google real)* |
+   | `GOOGLE_CALENDAR_SUCURSALES_JSON` / `GOOGLE_CALENDAR_SUCURSALES_PATH` | Mapeo JSON `{"1": "cal-id-1", "2": "cal-id-2"}` | *(al menos 2 sucursales)* |
+   | `POLITICA_CANCELACION_HORAS_MINIMAS` | Anticipación mínima (horas) exigida para cancelar | `2` |
 
-3. Verifica que el servicio esté saludable:
+> Los archivos `.env`, `*.pem`, `*.key`, `secrets/`, `keys/`, `credentials*.json` y `*service*account*.json` están excluidos de Git mediante `.gitignore`. No guardes claves privadas ni credenciales reales en el repositorio.
 
-   ```bash
-   docker compose ps
-   ```
+### Contrato JWT (RS256)
 
-El servicio expone PostgreSQL en `localhost:${CITAS_DB_PORT}` (`5433` por defecto) para evitar colisiones con una instancia en el puerto `5432`.
+El servidor exige el encabezado `Authorization: Bearer <token>` firmado con **RS256** (cualquier otro algoritmo o `typ` distinto de `JWT` se rechaza con HTTP `401`).
 
-## 2. Inicialización de la base de datos
+**Encabezado requerido:**
 
-Al iniciar el contenedor con un volumen limpio, PostgreSQL ejecuta automáticamente los archivos montados en `/docker-entrypoint-initdb.d/`:
+- `alg`: `RS256`
+- `typ`: `JWT`
 
-1. `01-citas.sql` (`./citas.sql`): crea extensión, tablas, índices, funciones, trigger, usuario `robotin_citas`, permisos y políticas RLS.
-2. `02-configurar-usuario.sh`: asigna la contraseña de `robotin_citas` a partir de `CITAS_APP_PASSWORD`.
+**Claims obligatorios del payload:**
 
-Si necesitas reinicializar desde cero (borrando datos locales):
+- `sub`: identificador del usuario (cadena no vacía).
+- `username`: nombre de usuario (cadena no vacía).
+- `role`: `cliente`, `farmaceutico` o `gerente` (se mapea internamente a `app.rol` en PostgreSQL sin alterar las políticas RLS).
+- `cliente_id`: entero positivo o `null` (obligatorio y entero positivo cuando `role = "cliente"`).
+- `sucursal_id`: entero positivo o `null` (obligatorio y entero positivo cuando `role = "farmaceutico"`).
+- `exp`: expiración como timestamp Unix.
+- `iat`: fecha de emisión como timestamp Unix.
+- `nbf`: inicio de vigencia como timestamp Unix (se rechazan tokens con `nbf` futuro).
+- `iss`: emisor exacto configurado en `JWT_ISSUER` (`robotin-mcp-client`).
+- `jti`: identificador único del token en formato UUID v4.
+
+El contrato actual no incluye el claim `aud`; por ello `JWT_AUDIENCE` permanece vacío y no se exige audience salvo que se configure explícitamente. Para el rol `gerente`, tanto `cliente_id` como `sucursal_id` pueden ser `null`. Nunca se usan `sub` ni `username` como sustitutos de `cliente_id` o `sucursal_id`.
+
+## 2. Configuración de Google Calendar
+
+Para conectar calendarios reales por sucursal:
+
+1. En Google Cloud Console, crea o selecciona un proyecto y habilita **Google Calendar API**.
+2. Crea una **Cuenta de servicio** y descarga su clave en formato JSON (guárdala fuera del control de versiones, por ejemplo en `citas-mcp/secrets/google-service-account.json`).
+3. En Google Calendar, crea un calendario independiente por cada sucursal (por ejemplo, Sucursal 1 y Sucursal 2).
+4. En **Configuración y uso compartido** de cada calendario:
+   - Comparte el calendario con el correo de la cuenta de servicio (`...@...iam.gserviceaccount.com`) con permiso **Hacer cambios en eventos**.
+   - Copia el **ID del calendario** (`...@group.calendar.google.com`).
+5. Coloca `jwt_public.pem` y `google-service-account.json` dentro de `citas-mcp/secrets/` (carpeta excluida de Git y Docker, montada automáticamente en modo solo lectura en `/app/secrets` por `docker-compose.yml`) y registra los IDs de calendario en `GOOGLE_CALENDAR_SUCURSALES_JSON` dentro de `.env`.
+
+## 3. Levantar los contenedores
+
+Desde `citas-mcp/`:
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+El contenedor `robotin-citas-db` inicializa automáticamente `citas.sql` y la contraseña de `robotin_citas` en el primer arranque sobre un volumen limpio. El contenedor `robotin-citas-mcp` queda escuchando en `http://localhost:8005/mcp`.
+
+Para cargar servicios y horarios ficticios iniciales para las sucursales `1` y `2` sin eliminar datos existentes:
+
+```bash
+docker compose exec -T citas-db bash -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tests/datos_locales_sucursales.sql'
+```
+
+Para detener los contenedores conservando los volúmenes y datos de PostgreSQL:
+
+```bash
+docker compose stop
+```
+
+Para reinicializar PostgreSQL desde cero (borrando datos locales):
 
 ```bash
 docker compose down -v
-docker compose up -d
+docker compose up -d --build
 ```
 
-Si ejecutas `citas.sql` manualmente contra otra instancia de PostgreSQL (con un usuario administrador), asigna después la contraseña del rol de aplicación desde una variable de entorno:
+## 4. Ejecutar las pruebas
 
-```bash
-psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f citas.sql
-psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-  -v app_password="$CITAS_APP_PASSWORD" \
-  -c "SELECT format('ALTER ROLE robotin_citas WITH PASSWORD %L', :'app_password') \gexec"
-```
+### Pruebas de base de datos (integridad, exclusión GiST, RLS y concurrencia)
 
-## 3. Ejecutar las pruebas
-
-Con el contenedor en ejecución, ejecuta toda la suite de pruebas con:
+Con `citas-db` en ejecución:
 
 ```bash
 docker compose exec -T citas-db bash /tests/ejecutar_pruebas.sh
 ```
 
-La suite ejecuta en orden:
+### Pruebas automatizadas con pytest (PostgreSQL real + calendario simulado + cliente MCP)
 
-1. Carga de datos ficticios (`tests/datos_prueba.sql`).
-2. Verificación de tablas, extensión `btree_gist`, zona horaria, atributos de `robotin_citas` y restricciones de integridad (`tests/01_pruebas_estructura_e_integridad.sql`).
-3. Pruebas de permisos mínimos, denegación sin contexto, aislamiento por rol (`cliente`, `farmaceutico`, `gerente`), bloqueo de campos no autorizados, rechazo de traslapes y liberación de horarios cancelados, **conectado exclusivamente como `robotin_citas`** (`tests/02_pruebas_rls_y_exclusion.sql`).
-4. Pruebas de concurrencia real con dos sesiones simultáneas de `robotin_citas` reservando el mismo horario en la misma sucursal y en sucursales distintas (`tests/03_prueba_concurrencia.sh`).
-5. Limpieza automática de los datos ficticios al finalizar.
+No requieren credenciales reales de Google ni claves privadas persistentes (generan un par RSA efímero en memoria):
 
-## 4. Prevención de reservas duplicadas (exclusión GiST)
-
-La tabla `cita` utiliza la extensión `btree_gist` y la restricción `excl_cita_sin_traslape_sucursal`:
-
-```sql
-EXCLUDE USING gist (
-  sucursal_id WITH =,
-  tstzrange(fecha_inicio, fecha_fin, '[)') WITH &&
-) WHERE (estado <> 'cancelada')
+```bash
+docker compose up -d --wait citas-db
+docker compose run --rm \
+  -e POSTGRES_USER=citas_admin \
+  -e POSTGRES_PASSWORD=<POSTGRES_PASSWORD_DE_TU_ENV> \
+  citas-mcp pytest -v
 ```
 
-- **Misma sucursal y horario traslapado**: se rechaza con `SQLSTATE 23P01` (`exclusion_violation`), incluso bajo transacciones concurrentes.
-- **Sucursales distintas**: `sucursal_id WITH =` no coincide, por lo que dos citas simultáneas en sucursales diferentes se permiten.
-- **Citas consecutivas**: el rango semiabierto `[)` excluye el extremo superior (`fecha_fin`), por lo que `[09:00, 09:30)` y `[09:30, 10:00)` no se traslapan.
-- **Citas canceladas**: la cláusula parcial `WHERE (estado <> 'cancelada')` excluye del índice las citas canceladas y libera inmediatamente el horario para nuevas reservas.
+La suite cubre:
 
-## 5. Seguridad a nivel de filas (RLS) y control de cambios
+- Validación de JWT (válido, ausente, alterado, otra firma, expirado, algoritmo inválido, claims faltantes) y encabezado `Origin`.
+- Descubrimiento y autorización por rol de las 7 herramientas, 2 recursos, 1 plantilla de recurso y 2 prompts sobre **Streamable HTTP** con un cliente MCP real.
+- Servicios, disponibilidad combinada (horarios, PostgreSQL sin exponer datos ajenos y `freebusy`), agendamiento, prevención de duplicados y concurrencia real.
+- Prevención de suplantación por `cliente_id`, aislamiento por sucursal de `farmaceutico` y solo lectura global de `gerente`.
+- Cancelación con política de anticipación, registro de asistencia, reversión y compensación ante fallos de Google Calendar, y aislamiento de contexto RLS entre transacciones en conexiones reutilizadas.
 
-- El usuario `robotin_citas` no es superusuario, no posee `BYPASSRLS` y no es propietario de ninguna tabla.
-- Tiene permiso `SELECT` en `servicio` y `horario_atencion`, y `SELECT, INSERT, UPDATE` en `cita`. No tiene permiso `DELETE` (se prohíben eliminaciones físicas).
-- La tabla `cita` tiene `ENABLE ROW LEVEL SECURITY` y `FORCE ROW LEVEL SECURITY`.
-- Cuando las variables de sesión no están definidas o contienen valores inválidos, las funciones auxiliares (`app_rol_actual`, `app_cliente_id_actual`, `app_sucursal_id_actual`) devuelven `NULL` y todas las políticas deniegan el acceso sin provocar errores de conversión de tipo.
-- Un trigger `BEFORE UPDATE` (`validar_actualizacion_cita`) complementa las políticas RLS para impedir cambios de campos no autorizados y transiciones inválidas de estado:
-  - **`cliente`**: consulta únicamente sus citas, inserta citas a su nombre en estado `programada` y solo puede cancelar (`programada` -> `cancelada`) sus propias citas sin alterar horario, identidad, servicio, sucursal, asistencia ni el evento de Google Calendar.
-  - **`farmaceutico`**: consulta, registra, cancela y marca asistencia (`completada` con `asistencia = true`, `no_asistio` con `asistencia = false`) únicamente sobre citas de su sucursal, sin poder reasignar `cliente_id` ni `sucursal_id` ni modificar citas finalizadas o canceladas.
-  - **`gerente`**: consulta citas de todas las sucursales en modo de solo lectura.
+## 5. Conexión mediante MCP Inspector
 
-## 6. Variables de sesión para el futuro servidor MCP
+1. Asegúrate de que el origen de MCP Inspector (`http://localhost:6274`) esté incluido en `MCP_ALLOWED_ORIGINS`.
+2. Inicia MCP Inspector:
 
-El servidor MCP deberá conectarse con el usuario `robotin_citas` y establecer estas variables locales dentro de cada transacción a partir de los claims del JWT validado (nunca desde argumentos enviados por el modelo de lenguaje):
+   ```bash
+   npx @modelcontextprotocol/inspector
+   ```
 
-| Variable | Valores válidos | Uso por rol |
-| --- | --- | --- |
-| `app.rol` | `cliente`, `farmaceutico`, `gerente` | Obligatoria en toda transacción |
-| `app.cliente_id` | Entero positivo (`BIGINT`) | Obligatoria cuando `app.rol = 'cliente'` |
-| `app.sucursal_id` | Entero positivo (`BIGINT`) | Obligatoria cuando `app.rol = 'farmaceutico'` |
+3. Configura la conexión en la interfaz web:
+   - **Transport Type**: `Streamable HTTP`
+   - **URL**: `http://localhost:8005/mcp`
+   - **Custom Headers**: `Authorization: Bearer <TOKEN_JWT_RS256_VALIDO>`
+4. Haz clic en **Connect** y verifica cada sección según el rol del token:
+   - **Tools**: consulta y ejecuta las herramientas visibles (`listar_servicios`, `consultar_disponibilidad`, `agendar_cita`, `mis_citas`, `cancelar_cita`, `agenda_sucursal`, `registrar_asistencia`). Si intentas ejecutar directamente una herramienta fuera de tu rol, el servidor devolverá error de autorización.
+   - **Resources / Resource Templates**: lee `citas://servicios`, `citas://politica-cancelacion` y (para farmacéutico/gerente) `citas://agenda/{sucursal}/{fecha}`.
+   - **Prompts**: prueba `agendar_guiado` (cliente/farmacéutico) y `resumen_agenda` (farmacéutico/gerente).
 
-Ejemplo de patrón transaccional esperado:
+## 6. Capacidades MCP e integración con Robotín
 
-```sql
-BEGIN;
-SET LOCAL app.rol = 'cliente';
-SET LOCAL app.cliente_id = '101';
-SELECT id, servicio_id, sucursal_id, fecha_inicio, fecha_fin, estado, asistencia
-FROM public.cita
-ORDER BY fecha_inicio;
-COMMIT;
-```
+### Matriz de permisos por rol
 
-El uso de `SET LOCAL` garantiza que el contexto expire automáticamente al concluir la transacción y evita fugas entre solicitudes en pools de conexiones.
+| Capacidad | Tipo | Cliente | Farmacéutico | Gerente | Modifica datos |
+| --- | --- | :---: | :---: | :---: | :---: |
+| `listar_servicios` | Herramienta | Sí | Sí | Sí | No |
+| `consultar_disponibilidad` | Herramienta | Sí | Sí | Sí | No |
+| `agendar_cita` | Herramienta | Sí (propio) | Sí (su sucursal) | No | **Sí** |
+| `mis_citas` | Herramienta | Sí | No | No | No |
+| `cancelar_cita` | Herramienta | Sí (propia) | Sí (su sucursal) | No | **Sí** |
+| `agenda_sucursal` | Herramienta | No | Sí (su sucursal) | Sí (todas) | No |
+| `registrar_asistencia` | Herramienta | No | Sí (su sucursal) | No | **Sí** |
+| `citas://servicios` | Recurso | Sí | Sí | Sí | No |
+| `citas://politica-cancelacion` | Recurso | Sí | Sí | Sí | No |
+| `citas://agenda/{sucursal}/{fecha}` | Plantilla | No | Sí (su sucursal) | Sí (todas) | No |
+| `agendar_guiado(servicio)` | Prompt | Sí | Sí | No | No |
+| `resumen_agenda(sucursal, fecha)` | Prompt | No | Sí (su sucursal) | Sí (todas) | No |
+
+### Pautas de integración con el cliente Robotín
+
+1. **Autenticación**: Robotín firma el JWT con su clave privada RSA (`RS256`) y envía `Authorization: Bearer <jwt>` en cada solicitud a `http://<host>:8005/mcp`. Este servidor solo conoce la clave pública correspondiente.
+2. **Confirmación de escritura**: las herramientas mutadoras (`agendar_cita`, `cancelar_cita`, `registrar_asistencia`) declaran `ToolAnnotations(readOnlyHint=False)` (y `destructiveHint=True` en `cancelar_cita`), permitiendo que Robotín solicite confirmación explícita al usuario antes de ejecutarlas.
+3. **Política de cancelación**: valor predeterminado de `2` horas antes del inicio, configurable mediante `POLITICA_CANCELACION_HORAS_MINIMAS` y consultable en tiempo de ejecución desde `citas://politica-cancelacion`.
+4. **Seguridad en PostgreSQL**: cada transacción establece `SET LOCAL app.rol`, `app.cliente_id` y `app.sucursal_id` con valores derivados únicamente del JWT validado. La disponibilidad consulta únicamente intervalos ocupados mediante `obtener_bloques_ocupados_sucursal` sin exponer datos personales de terceros.
+
+## 7. Configuración local de credenciales (fuera del repositorio)
+
+Para ejecutar el entorno completo con integración real, cada entorno local debe aportar fuera de Git:
+
+- `citas-mcp/.env` a partir de `.env.example` con contraseñas locales y el mapeo `GOOGLE_CALENDAR_SUCURSALES_JSON`.
+- `citas-mcp/secrets/jwt_public.pem` con la clave pública RSA del cliente Robotín.
+- `citas-mcp/secrets/google-service-account.json` con las credenciales de la cuenta de servicio de Google Cloud y los calendarios compartidos por sucursal.
+- El catálogo definitivo de `servicio` y `horario_atencion` en PostgreSQL.

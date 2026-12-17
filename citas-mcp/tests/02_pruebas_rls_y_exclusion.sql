@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Pruebas de permisos minimos, exclusion de traslapes y RLS
--- DEBE ejecutarse conectado como el usuario de aplicacion: robotin_citas
+-- Ejecutarse conectado como el usuario de aplicacion: robotin_citas
 -- =============================================================================
 
 \set ON_ERROR_STOP on
@@ -88,6 +88,16 @@ BEGIN
   SELECT count(*) INTO v_count FROM public.cita;
   IF v_count <> 0 THEN
     RAISE EXCEPTION 'FALLO: se expusieron % citas sin variables de sesión', v_count;
+  END IF;
+
+  SELECT count(*) INTO v_count
+  FROM public.obtener_bloques_ocupados_sucursal(
+    1,
+    '2026-12-21 08:00:00-06'::TIMESTAMPTZ,
+    '2026-12-21 18:00:00-06'::TIMESTAMPTZ
+  );
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'FALLO: obtener_bloques_ocupados_sucursal devolvió filas sin contexto';
   END IF;
 
   UPDATE public.cita SET estado = 'cancelada';
@@ -314,7 +324,19 @@ BEGIN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar google_calendar_event_id';
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar google_calendar_event_id al cancelar';
+  END IF;
+
+  v_fallo := FALSE;
+  BEGIN
+    UPDATE public.cita
+    SET google_calendar_event_id = 'evt_sobrescrito'
+    WHERE id = 1;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_fallo := TRUE;
+  END;
+  IF NOT v_fallo THEN
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo sobrescribir google_calendar_event_id existente';
   END IF;
 
   -- Cancelación legítima de su propia cita (cita 1)
@@ -322,6 +344,18 @@ BEGIN
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 1 THEN
     RAISE EXCEPTION 'FALLO: cliente 101 no pudo cancelar su propia cita';
+  END IF;
+
+  -- Verificar que obtener_bloques_ocupados_sucursal devuelve bloques ocupados de otros clientes
+  -- y excluye la cita 1 recién cancelada (en sucursal 1 quedan activas 09:30-10:00 y 10:00-10:30)
+  SELECT count(*) INTO v_count
+  FROM public.obtener_bloques_ocupados_sucursal(
+    1,
+    '2026-12-21 08:00:00-06'::TIMESTAMPTZ,
+    '2026-12-21 12:00:00-06'::TIMESTAMPTZ
+  );
+  IF v_count <> 2 THEN
+    RAISE EXCEPTION 'FALLO: obtener_bloques_ocupados_sucursal esperaba 2 bloques activos en sucursal 1, obtuvo %', v_count;
   END IF;
 
   -- No puede reactivar una cita ya cancelada
@@ -341,7 +375,7 @@ $$;
 COMMIT;
 
 -- -----------------------------------------------------------------------------
--- 4. Liberación del horario cuando una cita se cancela (otro cliente reserva 09:00-09:30)
+-- 4. Liberación del horario tras cancelación y asociación controlada de Google Calendar
 -- -----------------------------------------------------------------------------
 BEGIN;
 SET LOCAL app.rol = 'cliente';
@@ -350,6 +384,8 @@ SET LOCAL app.cliente_id = '102';
 DO $$
 DECLARE
   v_id BIGINT;
+  v_updated INTEGER;
+  v_fallo BOOLEAN;
 BEGIN
   INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
   VALUES (102, 3, 1, '2026-12-21 09:00:00-06', '2026-12-21 09:30:00-06')
@@ -359,7 +395,66 @@ BEGIN
     RAISE EXCEPTION 'FALLO: no se pudo reservar el horario liberado por cancelación';
   END IF;
 
-  RAISE NOTICE '[OK] Liberación de horario tras cancelación verificada (nueva cita id=%)', v_id;
+  -- En la misma transacción de creación, sí se permite asociar google_calendar_event_id una sola vez
+  UPDATE public.cita
+  SET google_calendar_event_id = 'evt_creacion_102'
+  WHERE id = v_id;
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+  IF v_updated <> 1 THEN
+    RAISE EXCEPTION 'FALLO: cliente 102 no pudo asociar google_calendar_event_id durante la creación';
+  END IF;
+
+  -- No puede volver a sobrescribirlo ni siquiera dentro de la misma transacción
+  v_fallo := FALSE;
+  BEGIN
+    UPDATE public.cita
+    SET google_calendar_event_id = 'evt_creacion_102_alterado'
+    WHERE id = v_id;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_fallo := TRUE;
+  END;
+  IF NOT v_fallo THEN
+    RAISE EXCEPTION 'FALLO: cliente 102 pudo sobrescribir google_calendar_event_id recién asignado';
+  END IF;
+
+  RAISE NOTICE '[OK] Liberación de horario y asociación controlada de evento verificadas (nueva cita id=%)', v_id;
+END
+$$;
+COMMIT;
+
+-- Verificar que en una transacción posterior un cliente NO puede asignar google_calendar_event_id
+-- incluso si la cita anterior quedó con google_calendar_event_id IS NULL
+BEGIN;
+SET LOCAL app.rol = 'cliente';
+SET LOCAL app.cliente_id = '101';
+
+DO $$
+DECLARE
+  v_id_sin_evento BIGINT;
+  v_fallo BOOLEAN;
+BEGIN
+  SELECT id INTO v_id_sin_evento
+  FROM public.cita
+  WHERE cliente_id = 101 AND estado = 'programada' AND google_calendar_event_id IS NULL
+  LIMIT 1;
+
+  IF v_id_sin_evento IS NULL THEN
+    RAISE EXCEPTION 'FALLO: se esperaba una cita previa de cliente 101 sin google_calendar_event_id';
+  END IF;
+
+  v_fallo := FALSE;
+  BEGIN
+    UPDATE public.cita
+    SET google_calendar_event_id = 'evt_tardio_no_autorizado'
+    WHERE id = v_id_sin_evento;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_fallo := TRUE;
+  END;
+  IF NOT v_fallo THEN
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar google_calendar_event_id en una transacción posterior';
+  END IF;
+
+  RAISE NOTICE '[OK] Bloqueo de modificación tardía de google_calendar_event_id verificado';
 END
 $$;
 COMMIT;
