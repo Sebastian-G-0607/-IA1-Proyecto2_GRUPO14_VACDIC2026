@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Sebastian-G-0607/IA1-Proyecto2-GRUPO14_VACDIC2026/soporte-mcp/internal/auth"
@@ -56,6 +57,43 @@ type ReindexarCatalogoOutput struct {
 
 func boolPtr(v bool) *bool { return &v }
 
+// portableOutputSchema genera un JSON Schema de salida con un solo tipo por propiedad
+// (eliminando arreglos ["null", X] en campos no nulos u opcionales), evitando advertencias
+// en MCP Inspector y asegurando portabilidad con clientes estrictos como Gemini.
+func portableOutputSchema[T any]() *jsonschema.Schema {
+	schema, err := jsonschema.For[T](nil)
+	if err != nil {
+		panic(fmt.Sprintf("error generando outputSchema portable: %v", err))
+	}
+	stripNullableTypes(schema)
+	return schema
+}
+
+func stripNullableTypes(s *jsonschema.Schema) {
+	if s == nil {
+		return
+	}
+	if len(s.Types) > 0 {
+		nonNull := make([]string, 0, len(s.Types))
+		for _, t := range s.Types {
+			if t != "null" {
+				nonNull = append(nonNull, t)
+			}
+		}
+		if len(nonNull) == 1 {
+			s.Type = nonNull[0]
+			s.Types = nil
+		}
+	}
+	for _, prop := range s.Properties {
+		stripNullableTypes(prop)
+	}
+	stripNullableTypes(s.Items)
+	for _, def := range s.Defs {
+		stripNullableTypes(def)
+	}
+}
+
 // NewServer construye el servidor MCP oficial de Soporte al Cliente.
 func NewServer(store *rag.LocalStore) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
@@ -69,8 +107,9 @@ func NewServer(store *rag.LocalStore) *mcp.Server {
 
 	// 1. buscar_producto
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "buscar_producto",
-		Description: "Busca productos en el índice vectorial local del catálogo. Devuelve coincidencias con nombre, presentación, precio, fuente exacta (documento y fila) y puntaje de similitud. Si ninguno supera el umbral, devuelve lista vacía y encontrado=false.",
+		Name:         "buscar_producto",
+		Description:  "Busca productos en el índice vectorial local del catálogo. Devuelve coincidencias con nombre, presentación, precio, fuente exacta (documento y fila) y puntaje de similitud. Si ninguno supera el umbral, devuelve lista vacía y encontrado=false.",
+		OutputSchema: portableOutputSchema[BuscarProductoOutput](),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Buscar producto en catálogo",
 			ReadOnlyHint:    true,
@@ -84,9 +123,11 @@ func NewServer(store *rag.LocalStore) *mcp.Server {
 			return nil, BuscarProductoOutput{}, err
 		}
 		msg := fmt.Sprintf("Se encontraron %d coincidencia(s) en el catálogo.", len(hits))
-		if !found {
+		if !found || hits == nil {
 			hits = []rag.ProductSearchHit{}
-			msg = "No lo sé: no se encontraron productos que superen el umbral de similitud en el catálogo indexado."
+			if !found {
+				msg = "No lo sé: no se encontraron productos que superen el umbral de similitud en el catálogo indexado."
+			}
 		}
 		return nil, BuscarProductoOutput{
 			Encontrado: found,
@@ -98,8 +139,9 @@ func NewServer(store *rag.LocalStore) *mcp.Server {
 
 	// 2. consultar_precio
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "consultar_precio",
-		Description: "Devuelve el precio exacto de un producto tal como figura en el catálogo indexado, citando documento y fila. Si el producto o la presentación no existen en el catálogo, devuelve encontrado=false sin aproximar precios.",
+		Name:         "consultar_precio",
+		Description:  "Devuelve el precio exacto de un producto tal como figura en el catálogo indexado, citando documento y fila. Si el producto o la presentación no existen en el catálogo, devuelve encontrado=false sin aproximar precios.",
+		OutputSchema: portableOutputSchema[rag.PriceLookupResult](),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Consultar precio exacto",
 			ReadOnlyHint:    true,
@@ -114,8 +156,9 @@ func NewServer(store *rag.LocalStore) *mcp.Server {
 
 	// 3. consultar_politica
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "consultar_politica",
-		Description: "Recupera fragmentos de las políticas de la farmacia (horarios, sucursales, devoluciones, venta con receta, formas de pago, lealtad y entregas) citando el documento y sección de origen.",
+		Name:         "consultar_politica",
+		Description:  "Recupera fragmentos de las políticas de la farmacia (horarios, sucursales, devoluciones, venta con receta, formas de pago, lealtad y entregas) citando el documento y sección de origen.",
+		OutputSchema: portableOutputSchema[ConsultarPoliticaOutput](),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Consultar política de farmacia",
 			ReadOnlyHint:    true,
@@ -129,9 +172,11 @@ func NewServer(store *rag.LocalStore) *mcp.Server {
 			return nil, ConsultarPoliticaOutput{}, err
 		}
 		msg := fmt.Sprintf("Se recuperaron %d fragmento(s) de política con cita de origen.", len(hits))
-		if !found {
+		if !found || hits == nil {
 			hits = []rag.PolicyHit{}
-			msg = "No lo sé: no se encontró información suficiente en los documentos de políticas indexados."
+			if !found {
+				msg = "No lo sé: no se encontró información suficiente en los documentos de políticas indexados."
+			}
 		}
 		return nil, ConsultarPoliticaOutput{
 			Encontrado: found,
@@ -143,8 +188,9 @@ func NewServer(store *rag.LocalStore) *mcp.Server {
 
 	// 4. reindexar_catalogo (solo rol gerente, modifica estado local)
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "reindexar_catalogo",
-		Description: "Reconstruye el índice vectorial local a partir de la carpeta de documentos y catálogo especificada (o la configurada por defecto). Exclusiva para el rol gerente y requiere confirmación del usuario.",
+		Name:         "reindexar_catalogo",
+		Description:  "Reconstruye el índice vectorial local a partir de la carpeta de documentos y catálogo especificada (o la configurada por defecto). Exclusiva para el rol gerente y requiere confirmación del usuario.",
+		OutputSchema: portableOutputSchema[ReindexarCatalogoOutput](),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Reindexar catálogo RAG",
 			ReadOnlyHint:    false,
