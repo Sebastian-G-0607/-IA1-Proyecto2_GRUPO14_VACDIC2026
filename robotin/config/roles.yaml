@@ -1,0 +1,196 @@
+requiere_confirmacion:
+  - soporte.reindexar_catalogo
+  - citas.agendar_cita
+  - citas.cancelar_cita
+  - citas.registrar_asistencia
+
+roles:
+  cliente:
+    db_user: robotin_cliente
+    tarjetas:
+      soporte:
+        tools:
+          - buscar_producto
+          - consultar_precio
+          - consultar_politica
+          - buscar_en_internet
+        resources:
+          - soporte://indice
+          - soporte://documentos
+          - soporte://documentos/{id}
+        prompts:
+          - atencion_cliente
+          - comparar_productos
+
+      marketing:
+        tools:
+          - productos_relacionados
+        resources: []
+        prompts: []
+
+      base_de_datos:
+        tools:
+          - listar_vistas
+          - describir_vista
+          - consultar
+        resources:
+          - bd://vistas
+          - bd://vistas/{nombre}
+        prompts:
+          - pregunta_a_sql
+
+      citas:
+        tools:
+          - listar_servicios
+          - consultar_disponibilidad
+          - agendar_cita
+          - mis_citas
+          - cancelar_cita
+        resources:
+          - citas://servicios
+          - citas://politica-cancelacion
+        prompts:
+          - agendar_guiado
+
+  farmaceutico:
+    db_user: robotin_farmaceutico
+    tarjetas:
+      medicina:
+        tools:
+          - diagnosticar
+          - recomendar_medicamento
+          - verificar_interacciones
+          - revisar_existencias
+          - sugerir_alternativa
+        resources:
+          - medicina://enfermedades
+          - medicina://medicamentos/{principio_activo}
+          - medicina://signos-alarma
+        prompts:
+          - consulta_paciente
+          - revisar_tratamiento
+
+      soporte:
+        tools:
+          - buscar_producto
+          - consultar_precio
+          - consultar_politica
+          - buscar_en_internet
+        resources:
+          - soporte://indice
+          - soporte://documentos
+          - soporte://documentos/{id}
+        prompts:
+          - atencion_cliente
+          - comparar_productos
+
+      marketing:
+        tools:
+          - productos_relacionados
+        resources: []
+        prompts: []
+
+      base_de_datos:
+        tools:
+          - listar_vistas
+          - describir_vista
+          - consultar
+        resources:
+          - bd://vistas
+          - bd://vistas/{nombre}
+        prompts:
+          - pregunta_a_sql
+
+      citas:
+        tools:
+          - listar_servicios
+          - consultar_disponibilidad
+          - agendar_cita
+          - cancelar_cita
+          - agenda_sucursal
+          - registrar_asistencia
+        resources:
+          - citas://servicios
+          - citas://politica-cancelacion
+          - citas://agenda/{sucursal}/{fecha}
+        prompts:
+          - agendar_guiado
+          - resumen_agenda
+
+  gerente:
+    db_user: robotin_gerente
+    tarjetas:
+      medicina:
+        tools:
+          - diagnosticar
+          - recomendar_medicamento
+          - verificar_interacciones
+          - revisar_existencias
+          - sugerir_alternativa
+        resources:
+          - medicina://enfermedades
+          - medicina://medicamentos/{principio_activo}
+          - medicina://signos-alarma
+        prompts:
+          - consulta_paciente
+          - revisar_tratamiento
+
+      soporte:
+        tools:
+          - buscar_producto
+          - consultar_precio
+          - consultar_politica
+          - reindexar_catalogo
+          - buscar_en_internet
+        resources:
+          - soporte://indice
+          - soporte://documentos
+          - soporte://documentos/{id}
+        prompts:
+          - atencion_cliente
+          - comparar_productos
+
+      marketing:
+        tools:
+          - evaluar_k
+          - segmentar_clientes
+          - describir_segmento
+          - segmento_de_cliente
+          - riesgo_abandono
+          - clientes_en_riesgo
+          - productos_relacionados
+          - proponer_campana
+        resources:
+          - marketing://variables
+          - marketing://segmentacion/actual
+          - marketing://segmentos/{id}
+          - marketing://modelos/abandono
+          - marketing://reglas-asociacion
+        prompts:
+          - plan_de_campanas
+          - explicar_segmentacion
+          - plan_de_retencion
+
+      base_de_datos:
+        tools:
+          - listar_vistas
+          - describir_vista
+          - consultar
+          - explicar_consulta
+        resources:
+          - bd://vistas
+          - bd://vistas/{nombre}
+        prompts:
+          - pregunta_a_sql
+
+      citas:
+        tools:
+          - listar_servicios
+          - consultar_disponibilidad
+          - agenda_sucursal
+        resources:
+          - citas://servicios
+          - citas://politica-cancelacion
+          - citas://agenda/{sucursal}/{fecha}
+        prompts:
+          - resumen_agenda
