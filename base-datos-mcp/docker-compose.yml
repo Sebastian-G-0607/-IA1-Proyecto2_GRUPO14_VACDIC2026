@@ -1,0 +1,88 @@
+services:
+  farmacia-db:
+    image: postgres:16-alpine
+    container_name: robotin-farmacia-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-robotin_farmacia}
+      POSTGRES_USER: ${POSTGRES_USER:-robotin_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definir POSTGRES_PASSWORD en .env}
+      DB_PASSWORD_AUTH: ${DB_PASSWORD_AUTH:?Definir DB_PASSWORD_AUTH en .env}
+      DB_PASSWORD_CLIENTE: ${DB_PASSWORD_CLIENTE:?Definir DB_PASSWORD_CLIENTE en .env}
+      DB_PASSWORD_FARMACEUTICO: ${DB_PASSWORD_FARMACEUTICO:?Definir DB_PASSWORD_FARMACEUTICO en .env}
+      DB_PASSWORD_GERENTE: ${DB_PASSWORD_GERENTE:?Definir DB_PASSWORD_GERENTE en .env}
+      TZ: America/Guatemala
+      PGTZ: America/Guatemala
+    command:
+      - postgres
+      - -c
+      - timezone=America/Guatemala
+    ports:
+      - "${DB_EXPOSED_PORT:-5433}:5432"
+    volumes:
+      - robotin_farmacia_pgdata:/var/lib/postgresql/data
+      - ./db/init/01_esquema.sql:/docker-entrypoint-initdb.d/01_esquema.sql:ro,z
+      - ./db/init/02_datos_ejemplo.sql:/docker-entrypoint-initdb.d/02_datos_ejemplo.sql:ro,z
+      - ./roles.sql:/docker-entrypoint-initdb.d/20-roles.sql:ro,z
+      - ./docker/init/21-configurar-passwords.sh:/docker-entrypoint-initdb.d/21-configurar-passwords.sh:ro,z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-robotin_admin} -d ${POSTGRES_DB:-robotin_farmacia}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - robotin-farmacia-net
+
+  base-datos-mcp:
+    build: .
+    container_name: robotin-base-datos-mcp
+    restart: unless-stopped
+    depends_on:
+      farmacia-db:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8004
+      MCP_PATH: /mcp
+      MCP_JSON_RESPONSE: ${MCP_JSON_RESPONSE:-true}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:*,http://127.0.0.1:*,http://[::1]:*}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-RS256}
+      JWT_PUBLIC_KEY_PATH: /app/secrets/jwt_public.pem
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      JWT_ISSUER: ${JWT_ISSUER:-}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-}
+      JWT_LEEWAY_SECONDS: ${JWT_LEEWAY_SECONDS:-30}
+      DB_HOST: farmacia-db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-robotin_farmacia}
+      DB_SCHEMA: ${DB_SCHEMA:-farmacia}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
+      DB_USER_CLIENTE: ${DB_USER_CLIENTE:-robotin_cliente}
+      DB_USER_FARMACEUTICO: ${DB_USER_FARMACEUTICO:-robotin_farmaceutico}
+      DB_USER_GERENTE: ${DB_USER_GERENTE:-robotin_gerente}
+      DB_PASSWORD_CLIENTE: ${DB_PASSWORD_CLIENTE:?Definir DB_PASSWORD_CLIENTE en .env}
+      DB_PASSWORD_FARMACEUTICO: ${DB_PASSWORD_FARMACEUTICO:?Definir DB_PASSWORD_FARMACEUTICO en .env}
+      DB_PASSWORD_GERENTE: ${DB_PASSWORD_GERENTE:?Definir DB_PASSWORD_GERENTE en .env}
+      DB_DSN_CLIENTE: ${DB_DSN_CLIENTE:-}
+      DB_DSN_FARMACEUTICO: ${DB_DSN_FARMACEUTICO:-}
+      DB_DSN_GERENTE: ${DB_DSN_GERENTE:-}
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-5}
+      DB_CONNECT_TIMEOUT_SECONDS: ${DB_CONNECT_TIMEOUT_SECONDS:-5}
+      DB_QUERY_TIMEOUT_SECONDS: ${DB_QUERY_TIMEOUT_SECONDS:-5}
+      DB_MAX_ROWS: ${DB_MAX_ROWS:-500}
+      DB_DEFAULT_LIMIT: ${DB_DEFAULT_LIMIT:-100}
+      DB_MAX_SQL_LENGTH: ${DB_MAX_SQL_LENGTH:-20000}
+    ports:
+      - "${MCP_PORT:-8004}:8004"
+    volumes:
+      - ./secrets:/app/secrets:ro,z
+    networks:
+      - robotin-farmacia-net
+
+volumes:
+  robotin_farmacia_pgdata:
+    name: robotin_farmacia_pgdata
+
+networks:
+  robotin-farmacia-net:
+    name: robotin-farmacia-net
