@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+secrets/*
+!secrets/.gitkeep
+bin/
+coverage.out
