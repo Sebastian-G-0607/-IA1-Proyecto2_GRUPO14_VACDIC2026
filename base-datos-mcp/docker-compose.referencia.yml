@@ -1,0 +1,8 @@
+# Superposición SOLO para desarrollo local sin los datos del tutor:
+#   docker compose -f docker-compose.yml -f docker-compose.referencia.yml up -d
+# Carga el esquema/datos ficticios de tests/ como scripts de inicialización.
+services:
+  farmacia-db:
+    volumes:
+      - ./tests/schema_prueba.sql:/docker-entrypoint-initdb.d/00-esquema-referencia.sql:ro
+      - ./tests/datos_prueba.sql:/docker-entrypoint-initdb.d/10-datos-referencia.sql:ro
