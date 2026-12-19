@@ -7,8 +7,7 @@ from typing import Any
 import streamlit as st
 
 from robotin.auth.service import AuthSession
-from robotin.config.llm_factory import LLMFactory
-from robotin.config.settings import ROLE_LABELS, Settings
+from robotin.config.settings import ROLE_LABELS
 from robotin.mcp.client import PromptSpec, ResourceSpec, RobotinMCPClient
 from robotin.ui.catalog import (
     PHARMACY_EMBLEM_SM_SVG,
@@ -85,10 +84,9 @@ def _format_preview_content(raw_content: str) -> str:
 def render_sidebar(
     auth_session: AuthSession,
     mcp_client: RobotinMCPClient,
-    settings: Settings,
 ) -> dict[str, Any]:
     logger = get_logger()
-    events: dict[str, Any] = {"logout": False, "reset_chat": False, "llm_changed": False}
+    events: dict[str, Any] = {"logout": False, "reset_chat": False}
     role_label = ROLE_LABELS.get(auth_session.user.rol, auth_session.user.rol.capitalize())
 
     if auth_session.user.sucursal_id is not None:
@@ -152,6 +150,10 @@ def render_sidebar(
             )
         area_rows.append("</div>")
         st.html("".join(area_rows))
+
+        if st.button("Actualizar servicios", key="btn_refresh_mcp", width="stretch"):
+            mcp_client.refresh_connections()
+            st.rerun()
 
         prompts: list[PromptSpec] = mcp_client.get_allowed_prompts()
         with st.expander("Consultas guiadas", expanded=False):
@@ -300,85 +302,6 @@ def render_sidebar(
             )
             if st.button("Cerrar vista previa", key="btn_close_resource_preview", width="stretch"):
                 st.session_state.pop("opened_resource", None)
-                st.rerun()
-
-        with st.expander("Preferencias del asistente", expanded=False):
-            current_provider = st.session_state.get("llm_provider", settings.llm_provider)
-            provider_labels = {
-                "ollama": "Asistente local (Ollama)",
-                "gemini": "Google Gemini",
-                "openrouter": "OpenRouter",
-                "bedrock": "Amazon Bedrock",
-            }
-            provider_options = list(provider_labels)
-            provider_index = provider_options.index(current_provider) if current_provider in provider_options else 0
-            selected_provider = st.selectbox(
-                "Motor de respuesta",
-                options=provider_options,
-                index=provider_index,
-                format_func=lambda p: provider_labels.get(p, p),
-                key="sidebar_provider_select",
-            )
-
-            if selected_provider == "ollama":
-                installed_models = LLMFactory.list_ollama_models(settings.ollama_base_url)
-                current_model = st.session_state.get("llm_model", settings.ollama_model)
-                if installed_models:
-                    if current_model not in installed_models:
-                        current_model = LLMFactory.resolve_ollama_model(current_model, settings.ollama_base_url)
-                    selected_model = st.selectbox(
-                        "Versión del modelo",
-                        options=installed_models,
-                        index=installed_models.index(current_model),
-                        key="sidebar_ollama_model_select",
-                    )
-                else:
-                    selected_model = st.text_input(
-                        "Versión del modelo",
-                        value=current_model,
-                        key="sidebar_ollama_model_input",
-                    )
-            elif selected_provider == "openrouter":
-                default_openrouter = (
-                    st.session_state.get("llm_model", settings.openrouter_model)
-                    if current_provider == "openrouter"
-                    else settings.openrouter_model
-                )
-                selected_model = st.text_input(
-                    "Versión del modelo",
-                    value=default_openrouter,
-                    key="sidebar_openrouter_model_input",
-                )
-            elif selected_provider == "bedrock":
-                default_bedrock = (
-                    st.session_state.get("llm_model", settings.bedrock_model)
-                    if current_provider == "bedrock"
-                    else settings.bedrock_model
-                )
-                selected_model = st.text_input(
-                    "Versión del modelo",
-                    value=default_bedrock,
-                    key="sidebar_bedrock_model_input",
-                )
-            else:
-                default_gemini = (
-                    st.session_state.get("llm_model", settings.gemini_model)
-                    if current_provider == "gemini"
-                    else settings.gemini_model
-                )
-                selected_model = st.text_input(
-                    "Versión del modelo",
-                    value=default_gemini,
-                    key="sidebar_gemini_model_input",
-                )
-
-            if st.button("Aplicar modelo", width="stretch", key="btn_apply_llm"):
-                st.session_state["llm_provider"] = selected_provider
-                st.session_state["llm_model"] = selected_model.strip()
-                events["llm_changed"] = True
-
-            if st.button("Actualizar servicios", key="btn_refresh_mcp", width="stretch"):
-                mcp_client.refresh_connections()
                 st.rerun()
 
         st.html('<div class="disp-rail-footer"></div>')

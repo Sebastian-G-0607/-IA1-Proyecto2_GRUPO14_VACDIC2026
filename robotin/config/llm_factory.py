@@ -6,7 +6,6 @@ from typing import Any
 
 import httpx
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
 
@@ -75,33 +74,6 @@ class LLMFactory:
             base_url=resolved_base_url,
             temperature=resolved_temp,
             client_kwargs=client_kwargs,
-            **extra_kwargs,
-        )
-
-    @classmethod
-    def create_gemini(
-        cls,
-        model: str | None = None,
-        api_key: str | None = None,
-        temperature: float | None = None,
-        timeout: float | None = None,
-        settings: Settings | None = None,
-        **kwargs: Any,
-    ) -> BaseChatModel:
-        cfg = settings or get_settings()
-        resolved_key = (api_key or cfg.gemini_api_key).strip()
-        if not resolved_key:
-            raise ValueError("Falta configurar GEMINI_API_KEY para utilizar el proveedor Gemini.")
-        resolved_model = (model or cfg.gemini_model).strip()
-        resolved_temp = cfg.llm_temperature if temperature is None else temperature
-        resolved_timeout = REMOTE_LLM_TIMEOUT_SECONDS if timeout is None else timeout
-        extra_kwargs: dict[str, Any] = dict(kwargs)
-        extra_kwargs.setdefault("max_retries", 0)
-        return ChatGoogleGenerativeAI(
-            model=resolved_model,
-            google_api_key=resolved_key,
-            temperature=resolved_temp,
-            timeout=resolved_timeout,
             **extra_kwargs,
         )
 
@@ -192,10 +164,6 @@ class LLMFactory:
     ) -> tuple[BaseChatModel, str]:
         cfg = settings or get_settings()
         selected_provider = (provider or cfg.llm_provider).strip().lower()
-        if selected_provider == "gemini":
-            resolved_model = (model or cfg.gemini_model).strip()
-            llm = cls.create_gemini(model=resolved_model, temperature=temperature, settings=cfg)
-            return llm, f"Gemini ({resolved_model})"
         if selected_provider == "openrouter":
             resolved_model = (model or cfg.openrouter_model).strip()
             llm = cls.create_openrouter(model=resolved_model, temperature=temperature, settings=cfg)

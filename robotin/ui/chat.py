@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.types import Command
 
 from robotin.auth.service import AuthSession
+from robotin.config.llm_factory import LLMFactory
 from robotin.config.settings import ROLE_LABELS, Settings
 from robotin.mcp.client import CardState
 from robotin.ui.catalog import (
@@ -71,6 +72,12 @@ QUICK_STARTERS_BY_ROLE: dict[str, list[tuple[str, str]]] = {
 _ATTACHMENT_MARKER = "\n\nConsulta del usuario:\n"
 _ATTACHMENT_HEADER_RE = re.compile(r"\[(?:Recurso|Documento) adjunto ([^\]]+)\]")
 
+_PROVIDER_LABELS: dict[str, str] = {
+    "ollama": "Asistente local (Ollama)",
+    "openrouter": "OpenRouter",
+    "bedrock": "Amazon Bedrock",
+}
+
 
 def _extract_visible_text(content: Any) -> str:
     if isinstance(content, str):
@@ -110,10 +117,99 @@ def _parse_user_message_for_display(raw_text: str) -> tuple[list[str], str]:
     return friendly_titles, question.strip()
 
 
+def _render_model_selector(
+    settings: Settings,
+    llm_label: str,
+    has_error: bool = False,
+) -> None:
+    bar_key = "chat_composer_bar_error" if has_error else "chat_composer_bar"
+    with st.container(key=bar_key):
+        with st.popover(
+            llm_label,
+            key="chat_model_popover",
+            width="content",
+            help="Cambiar motor y versión del modelo de respuesta",
+        ):
+            st.html(
+                """
+                <div class="disp-model-pop-title">Modelo de respuesta</div>
+                <div class="disp-model-pop-sub">Elige el proveedor y la versión activa para esta conversación.</div>
+                """
+            )
+            current_provider = st.session_state.get("llm_provider", settings.llm_provider)
+            provider_options = list(_PROVIDER_LABELS)
+            provider_index = provider_options.index(current_provider) if current_provider in provider_options else 0
+            selected_provider = st.selectbox(
+                "Motor de respuesta",
+                options=provider_options,
+                index=provider_index,
+                format_func=lambda p: _PROVIDER_LABELS.get(p, p),
+                key="chat_provider_select",
+                filter_mode=None,
+            )
+
+            if selected_provider == "ollama":
+                installed_models = LLMFactory.list_ollama_models(settings.ollama_base_url)
+                current_model = (
+                    st.session_state.get("llm_model", settings.ollama_model)
+                    if current_provider == "ollama"
+                    else settings.ollama_model
+                )
+                if installed_models:
+                    if current_model not in installed_models:
+                        current_model = LLMFactory.resolve_ollama_model(current_model, settings.ollama_base_url)
+                    selected_model = st.selectbox(
+                        "Versión del modelo",
+                        options=installed_models,
+                        index=installed_models.index(current_model),
+                        key="chat_ollama_model_select",
+                        filter_mode=None,
+                    )
+                else:
+                    selected_model = st.text_input(
+                        "Versión del modelo",
+                        value=current_model,
+                        key="chat_ollama_model_input",
+                        disabled=True,
+                    )
+            elif selected_provider == "openrouter":
+                default_openrouter = (
+                    st.session_state.get("llm_model", settings.openrouter_model)
+                    if current_provider == "openrouter"
+                    else settings.openrouter_model
+                )
+                selected_model = st.text_input(
+                    "Versión del modelo",
+                    value=default_openrouter,
+                    key="chat_openrouter_model_input",
+                    disabled=True,
+                )
+            else:
+                default_bedrock = (
+                    st.session_state.get("llm_model", settings.bedrock_model)
+                    if current_provider == "bedrock"
+                    else settings.bedrock_model
+                )
+                selected_model = st.text_input(
+                    "Versión del modelo",
+                    value=default_bedrock,
+                    key="chat_bedrock_model_input",
+                    disabled=True,
+                )
+
+            if st.button("Aplicar modelo", key="btn_apply_llm", type="primary", width="stretch"):
+                cleaned_model = selected_model.strip()
+                if not cleaned_model:
+                    st.warning("Ingresa un identificador de modelo válido.")
+                else:
+                    st.session_state["llm_provider"] = selected_provider
+                    st.session_state["llm_model"] = cleaned_model
+                    st.rerun()
+
+
 def render_workspace_header(
     auth_session: AuthSession,
     card_states: list[CardState],
-    llm_label: str,
     settings: Settings,
 ) -> None:
     role_key = auth_session.user.rol
@@ -142,7 +238,6 @@ def render_workspace_header(
             <div class="disp-header-badges">
                 <span class="disp-pill-badge disp-pill-badge-accent">{html.escape(role_display)}</span>
                 <span class="disp-pill-badge">{html.escape(areas_badge)}</span>
-                <span class="disp-pill-badge">{html.escape(llm_label)}</span>
             </div>
         </header>
         """
@@ -153,6 +248,8 @@ def render_chat_panel(
     graph: Any,
     graph_config: dict[str, Any],
     auth_session: AuthSession,
+    settings: Settings,
+    llm_label: str,
     llm_error: str | None = None,
 ) -> None:
     logger = get_logger()
@@ -174,7 +271,7 @@ def render_chat_panel(
     if llm_error:
         st.error(
             "No fue posible conectar con el motor de respuesta configurado. "
-            "Revisa la opción seleccionada en Preferencias del asistente en la barra lateral."
+            "Selecciona otro modelo en el selector debajo del campo de mensaje."
         )
 
     with st.container(key="chat_stage"):
@@ -334,6 +431,12 @@ def render_chat_panel(
                     width="stretch",
                     disabled=input_disabled,
                 )
+
+        _render_model_selector(
+            settings=settings,
+            llm_label=llm_label,
+            has_error=llm_error is not None,
+        )
 
     queued_prompt = st.session_state.pop("queued_prompt", None)
     outgoing_raw = ""

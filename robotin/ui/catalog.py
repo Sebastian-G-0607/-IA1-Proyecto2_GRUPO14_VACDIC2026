@@ -290,14 +290,12 @@ def humanize_resource(uri_template: str) -> tuple[str, str]:
 def humanize_model_name(provider: str, model_name: str) -> str:
     if provider.lower() == "openrouter":
         short_name = model_name.split("/")[-1].split(":", 1)[0].strip()
-        return f"{short_name} (OpenRouter)" if short_name else "OpenRouter"
+        return f"{short_name}" if short_name else "OpenRouter"
     if provider.lower() == "bedrock":
         short_name = model_name.split(".")[-1].split(":", 1)[0].strip()
-        return f"{short_name} (Bedrock)" if short_name else "Amazon Bedrock"
+        return f"{short_name}" if short_name else "Amazon Bedrock"
     base = model_name.split(":", 1)[0].replace("-", " ").strip()
     formatted = " ".join(part.upper() if part.lower() in {"ai", "pro"} else part.capitalize() for part in base.split())
-    if provider.lower() == "gemini":
-        return formatted or "Google Gemini"
     return f"{formatted} (local)" if formatted else "Asistente local"
 
 

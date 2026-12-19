@@ -556,6 +556,52 @@ div[data-testid="stTabs"] button[role="tab"] {
     margin: 0.65rem 0 0.85rem 0;
 }
 
+.st-key-chat_composer_bar,
+.st-key-chat_composer_bar_error {
+    margin-top: -0.25rem;
+}
+
+.st-key-chat_model_popover button[data-testid="stPopoverButton"] {
+    border-radius: 999px !important;
+    min-height: 2rem !important;
+    padding: 0.2rem 0.85rem !important;
+    background-color: var(--disp-tint) !important;
+    border: 1px solid var(--disp-border) !important;
+    color: var(--disp-ink) !important;
+    font-family: var(--disp-sans) !important;
+    font-size: 0.82rem !important;
+    font-weight: 700 !important;
+    transition: background-color 160ms var(--disp-ease), border-color 160ms var(--disp-ease), color 160ms var(--disp-ease) !important;
+}
+
+.st-key-chat_model_popover button[data-testid="stPopoverButton"]:hover {
+    background-color: var(--disp-viridian-soft) !important;
+    border-color: var(--disp-viridian) !important;
+    color: var(--disp-viridian-deep) !important;
+}
+
+.st-key-chat_composer_bar_error .st-key-chat_model_popover button[data-testid="stPopoverButton"] {
+    background-color: var(--disp-crimson-bg) !important;
+    border-color: var(--disp-crimson-border) !important;
+    color: var(--disp-crimson-ink) !important;
+}
+
+.disp-model-pop-title {
+    font-family: var(--disp-sans);
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--disp-ink);
+    margin: 0 0 0.15rem 0;
+}
+
+.disp-model-pop-sub {
+    font-family: var(--disp-sans);
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--disp-slate);
+    margin: 0 0 0.65rem 0;
+}
+
 .disp-inspector-intro {
     display: flex;
     align-items: center;
@@ -743,7 +789,6 @@ def _ensure_session_defaults() -> None:
         st.session_state["llm_provider"] = settings.llm_provider
     if "llm_model" not in st.session_state:
         default_model = {
-            "gemini": settings.gemini_model,
             "openrouter": settings.openrouter_model,
             "bedrock": settings.bedrock_model,
         }.get(settings.llm_provider, settings.ollama_model)
@@ -895,7 +940,6 @@ def main() -> None:
     sidebar_events = render_sidebar(
         auth_session=auth_session,
         mcp_client=mcp_client,
-        settings=settings,
     )
 
     if sidebar_events.get("logout"):
@@ -906,10 +950,6 @@ def main() -> None:
 
     if sidebar_events.get("reset_chat"):
         _reset_conversation_thread()
-        st.rerun()
-        return
-
-    if sidebar_events.get("llm_changed"):
         st.rerun()
         return
 
@@ -947,7 +987,6 @@ def main() -> None:
     render_workspace_header(
         auth_session=auth_session,
         card_states=card_states,
-        llm_label=llm_label,
         settings=settings,
     )
 
@@ -965,6 +1004,8 @@ def main() -> None:
             graph=graph,
             graph_config=graph_config,
             auth_session=auth_session,
+            settings=settings,
+            llm_label=llm_label,
             llm_error=llm_error,
         )
 
