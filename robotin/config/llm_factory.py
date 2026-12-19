@@ -137,7 +137,9 @@ class LLMFactory:
             )
         resolved_model = (model or cfg.bedrock_model).strip()
         if not resolved_model:
-            raise ValueError("Falta configurar BEDROCK_MODEL para utilizar el proveedor Amazon Bedrock.")
+            raise ValueError(
+                "Falta configurar un modelo de Bedrock en config/llm_models.yaml para utilizar el proveedor Amazon Bedrock."
+            )
         resolved_region = (region_name or cfg.bedrock_region).strip() or "us-east-1"
         resolved_temp = cfg.llm_temperature if temperature is None else temperature
         resolved_timeout = REMOTE_LLM_TIMEOUT_SECONDS if timeout is None else timeout

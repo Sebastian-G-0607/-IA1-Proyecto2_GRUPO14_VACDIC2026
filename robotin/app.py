@@ -788,11 +788,7 @@ def _ensure_session_defaults() -> None:
     if "llm_provider" not in st.session_state:
         st.session_state["llm_provider"] = settings.llm_provider
     if "llm_model" not in st.session_state:
-        default_model = {
-            "openrouter": settings.openrouter_model,
-            "bedrock": settings.bedrock_model,
-        }.get(settings.llm_provider, settings.ollama_model)
-        st.session_state["llm_model"] = default_model
+        st.session_state["llm_model"] = settings.get_default_model(settings.llm_provider)
     if "attached_resources" not in st.session_state:
         st.session_state["attached_resources"] = []
 
@@ -954,7 +950,7 @@ def main() -> None:
         return
 
     provider = st.session_state.get("llm_provider", settings.llm_provider)
-    model_name = st.session_state.get("llm_model", settings.ollama_model)
+    model_name = st.session_state.get("llm_model", settings.get_default_model(provider))
 
     graph = None
     llm_error: str | None = None

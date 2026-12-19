@@ -72,12 +72,6 @@ QUICK_STARTERS_BY_ROLE: dict[str, list[tuple[str, str]]] = {
 _ATTACHMENT_MARKER = "\n\nConsulta del usuario:\n"
 _ATTACHMENT_HEADER_RE = re.compile(r"\[(?:Recurso|Documento) adjunto ([^\]]+)\]")
 
-_PROVIDER_LABELS: dict[str, str] = {
-    "ollama": "Asistente local (Ollama)",
-    "openrouter": "OpenRouter",
-    "bedrock": "Amazon Bedrock",
-}
-
 
 def _extract_visible_text(content: Any) -> str:
     if isinstance(content, str):
@@ -136,64 +130,49 @@ def _render_model_selector(
                 <div class="disp-model-pop-sub">Elige el proveedor y la versión activa para esta conversación.</div>
                 """
             )
+            provider_labels = settings.get_provider_labels()
             current_provider = st.session_state.get("llm_provider", settings.llm_provider)
-            provider_options = list(_PROVIDER_LABELS)
+            provider_options = list(provider_labels)
             provider_index = provider_options.index(current_provider) if current_provider in provider_options else 0
             selected_provider = st.selectbox(
                 "Motor de respuesta",
                 options=provider_options,
                 index=provider_index,
-                format_func=lambda p: _PROVIDER_LABELS.get(p, p),
+                format_func=lambda p: provider_labels.get(p, p),
                 key="chat_provider_select",
                 filter_mode=None,
             )
 
+            default_for_provider = settings.get_default_model(selected_provider)
+            current_model = (
+                st.session_state.get("llm_model", default_for_provider)
+                if current_provider == selected_provider
+                else default_for_provider
+            )
+
             if selected_provider == "ollama":
                 installed_models = LLMFactory.list_ollama_models(settings.ollama_base_url)
-                current_model = (
-                    st.session_state.get("llm_model", settings.ollama_model)
-                    if current_provider == "ollama"
-                    else settings.ollama_model
-                )
-                if installed_models:
-                    if current_model not in installed_models:
-                        current_model = LLMFactory.resolve_ollama_model(current_model, settings.ollama_base_url)
-                    selected_model = st.selectbox(
-                        "Versión del modelo",
-                        options=installed_models,
-                        index=installed_models.index(current_model),
-                        key="chat_ollama_model_select",
-                        filter_mode=None,
-                    )
-                else:
-                    selected_model = st.text_input(
-                        "Versión del modelo",
-                        value=current_model,
-                        key="chat_ollama_model_input",
-                        disabled=True,
-                    )
-            elif selected_provider == "openrouter":
-                default_openrouter = (
-                    st.session_state.get("llm_model", settings.openrouter_model)
-                    if current_provider == "openrouter"
-                    else settings.openrouter_model
-                )
-                selected_model = st.text_input(
+                model_options = installed_models or settings.get_provider_models("ollama")
+                if installed_models and current_model not in installed_models:
+                    current_model = LLMFactory.resolve_ollama_model(current_model, settings.ollama_base_url)
+            else:
+                model_options = settings.get_provider_models(selected_provider)
+
+            if model_options:
+                if current_model not in model_options:
+                    current_model = model_options[0]
+                selected_model = st.selectbox(
                     "Versión del modelo",
-                    value=default_openrouter,
-                    key="chat_openrouter_model_input",
-                    disabled=True,
+                    options=model_options,
+                    index=model_options.index(current_model),
+                    key=f"chat_{selected_provider}_model_select",
+                    filter_mode=None,
                 )
             else:
-                default_bedrock = (
-                    st.session_state.get("llm_model", settings.bedrock_model)
-                    if current_provider == "bedrock"
-                    else settings.bedrock_model
-                )
                 selected_model = st.text_input(
                     "Versión del modelo",
-                    value=default_bedrock,
-                    key="chat_bedrock_model_input",
+                    value=current_model,
+                    key=f"chat_{selected_provider}_model_input",
                     disabled=True,
                 )
 

@@ -1,0 +1,23 @@
+default_provider: bedrock
+temperature: 0.2
+
+providers:
+  ollama:
+    label: Asistente local (Ollama)
+    default_model: qwen3.5:4b
+    models:
+      - qwen3.5:4b
+
+  openrouter:
+    label: OpenRouter
+    default_model: z-ai/glm-5.3:free
+    models:
+      - z-ai/glm-5.3:free
+      - google/gemma-4-31b-it:free
+      - nvidia/nemotron-3-ultra-550b-a55b:free
+
+  bedrock:
+    label: Amazon Bedrock
+    default_model: minimax.minimax-m2
+    models:
+      - minimax.minimax-m2

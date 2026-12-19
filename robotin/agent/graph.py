@@ -147,7 +147,6 @@ def build_robotin_graph(
             fallback_msg = AIMessage(
                 content=(
                     "No fue posible obtener respuesta del modelo de lenguaje configurado. "
-                    f"Verifica la conexión con el proveedor seleccionado ({err_text})."
                 )
             )
             return {"messages": [fallback_msg]}
