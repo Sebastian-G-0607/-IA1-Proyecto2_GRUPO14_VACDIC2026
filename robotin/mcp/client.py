@@ -323,9 +323,11 @@ class RobotinMCPClient:
             return reg.requires_confirmation
         return tool_name in self.settings.get_confirmation_tools()
 
-    def get_allowed_resources(self) -> list[ResourceSpec]:
+    def get_allowed_resources(self, only_connected: bool = True) -> list[ResourceSpec]:
         specs: list[ResourceSpec] = []
         for state in self._card_states:
+            if only_connected and not state.connected:
+                continue
             for uri in state.resource_uris:
                 params = re.findall(r"\{([a-zA-Z0-9_]+)\}", uri)
                 specs.append(
@@ -369,9 +371,11 @@ class RobotinMCPClient:
         except Exception as exc:
             raise ConnectionError(f"No fue posible leer el recurso {resolved_uri}: {exc}") from exc
 
-    def get_allowed_prompts(self) -> list[PromptSpec]:
+    def get_allowed_prompts(self, only_connected: bool = True) -> list[PromptSpec]:
         prompts: list[PromptSpec] = []
         for state in self._card_states:
+            if only_connected and not state.connected:
+                continue
             for prompt_name in state.prompt_names:
                 meta = PROMPT_CATALOG_METADATA.get(prompt_name)
                 if meta is not None:

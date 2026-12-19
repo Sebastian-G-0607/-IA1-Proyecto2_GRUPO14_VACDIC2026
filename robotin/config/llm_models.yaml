@@ -18,6 +18,6 @@ providers:
 
   bedrock:
     label: Amazon Bedrock
-    default_model: minimax.minimax-m2
+    default_model: minimax.minimax-m2.5
     models:
-      - minimax.minimax-m2
+      - minimax.minimax-m2.5

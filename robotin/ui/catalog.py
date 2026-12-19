@@ -292,7 +292,13 @@ def humanize_model_name(provider: str, model_name: str) -> str:
         short_name = model_name.split("/")[-1].split(":", 1)[0].strip()
         return f"{short_name}" if short_name else "OpenRouter"
     if provider.lower() == "bedrock":
-        short_name = model_name.split(".")[-1].split(":", 1)[0].strip()
+        base = model_name.split(":", 1)[0].strip()
+        parts = base.split(".") if base else []
+        if len(parts) >= 3 and parts[0].lower() in {"us", "eu", "apac", "global", "jp", "au"}:
+            parts = parts[1:]
+        if len(parts) >= 2 and parts[0].isalnum() and not parts[1].isdigit():
+            parts = parts[1:]
+        short_name = ".".join(parts).strip()
         return f"{short_name}" if short_name else "Amazon Bedrock"
     base = model_name.split(":", 1)[0].replace("-", " ").strip()
     formatted = " ".join(part.upper() if part.lower() in {"ai", "pro"} else part.capitalize() for part in base.split())

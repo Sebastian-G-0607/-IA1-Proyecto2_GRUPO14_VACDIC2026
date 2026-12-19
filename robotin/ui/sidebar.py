@@ -156,9 +156,14 @@ def render_sidebar(
             st.rerun()
 
         prompts: list[PromptSpec] = mcp_client.get_allowed_prompts()
-        with st.expander("Consultas guiadas", expanded=False):
+        with st.expander("Consultas guiadas - Prompts", expanded=False):
             if not prompts:
-                st.caption("No hay consultas guiadas disponibles para este perfil.")
+                if active_count == 0:
+                    st.caption("No hay servicios en línea disponibles para consultas guiadas.")
+                elif active_count < len(card_states):
+                    st.caption("No hay consultas guiadas disponibles en los servicios en línea.")
+                else:
+                    st.caption("No hay consultas guiadas disponibles para este perfil.")
             else:
                 selected_p_idx = st.selectbox(
                     "Tipo de consulta",
@@ -205,7 +210,12 @@ def render_sidebar(
         resources = mcp_client.get_allowed_resources()
         with st.expander("Documentos de referencia", expanded=False):
             if not resources:
-                st.caption("No hay documentos de consulta para este perfil.")
+                if active_count == 0:
+                    st.caption("No hay servicios en línea disponibles para documentos de referencia.")
+                elif active_count < len(card_states):
+                    st.caption("No hay documentos de referencia disponibles en los servicios en línea.")
+                else:
+                    st.caption("No hay documentos de consulta para este perfil.")
             else:
                 selected_r_idx = st.selectbox(
                     "Documento",
