@@ -1,0 +1,11 @@
+.env
+.env.*
+.git
+.gitignore
+secrets/
+tests/
+scripts/
+*.md
+Dockerfile
+docker-compose*.yml
+db/init/
