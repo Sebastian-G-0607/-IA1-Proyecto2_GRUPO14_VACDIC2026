@@ -16,8 +16,8 @@ from citas_mcp.modelos import (
     ZONA_GUATEMALA,
     ZONA_HORARIA_NOMBRE,
     ErrorCalendario,
-    ErrorValidacion,
     IntervaloTiempo,
+    es_calendario_google_valido,
 )
 
 logger = logging.getLogger(__name__)
@@ -26,32 +26,42 @@ SCOPES_CALENDAR = ("https://www.googleapis.com/auth/calendar",)
 
 
 class ClienteCalendario(Protocol):
-    """Contrato de integración con el servicio de calendarios por sucursal."""
-
-    def tiene_sucursal(self, sucursal_id: int) -> bool: ...
-
-    def sucursales_configuradas(self) -> list[int]: ...
+    """Contrato de integración con Google Calendar utilizando el calendar_id de agenda.horario_atencion."""
 
     def consultar_ocupado(
-        self, sucursal_id: int, inicio: datetime, fin: datetime
+        self,
+        *,
+        calendar_id: str,
+        sucursal_id: int,
+        inicio: datetime,
+        fin: datetime,
     ) -> list[IntervaloTiempo]: ...
 
     def crear_evento(
         self,
         *,
+        calendar_id: str,
         sucursal_id: int,
         cita_id: int,
+        servicio_id: str,
         servicio_nombre: str,
         cliente_id: int,
         inicio: datetime,
         fin: datetime,
     ) -> str: ...
 
-    def eliminar_evento(self, sucursal_id: int, event_id: str) -> None: ...
+    def eliminar_evento(
+        self,
+        *,
+        calendar_id: str,
+        sucursal_id: int,
+        event_id: str,
+    ) -> None: ...
 
     def actualizar_asistencia_evento(
         self,
         *,
+        calendar_id: str,
         sucursal_id: int,
         event_id: str,
         cita_id: int,
@@ -66,11 +76,9 @@ class GoogleCalendarClient:
     def __init__(
         self,
         *,
-        calendarios_por_sucursal: dict[int, str],
         credentials_path: str | None = None,
         credentials_json: str | None = None,
     ) -> None:
-        self._calendarios = dict(calendarios_por_sucursal)
         self._credentials_path = credentials_path
         self._credentials_json = credentials_json
         self._credentials: service_account.Credentials | None = None
@@ -113,29 +121,28 @@ class GoogleCalendarClient:
             self._local.service = servicio
         return servicio
 
-    def _calendar_id(self, sucursal_id: int) -> str:
-        calendar_id = self._calendarios.get(sucursal_id)
-        if not calendar_id:
-            raise ErrorValidacion(
-                f"La sucursal {sucursal_id} no tiene un calendario configurado en Google Calendar."
+    @staticmethod
+    def _validar_calendar_id(calendar_id: str, sucursal_id: int) -> str:
+        if not es_calendario_google_valido(calendar_id):
+            raise ErrorCalendario(
+                f"La sucursal {sucursal_id} no tiene un calendario válido configurado en Google Calendar."
             )
-        return calendar_id
-
-    def tiene_sucursal(self, sucursal_id: int) -> bool:
-        return sucursal_id in self._calendarios
-
-    def sucursales_configuradas(self) -> list[int]:
-        return sorted(self._calendarios.keys())
+        return calendar_id.strip()
 
     def consultar_ocupado(
-        self, sucursal_id: int, inicio: datetime, fin: datetime
+        self,
+        *,
+        calendar_id: str,
+        sucursal_id: int,
+        inicio: datetime,
+        fin: datetime,
     ) -> list[IntervaloTiempo]:
-        calendar_id = self._calendar_id(sucursal_id)
+        cal_id = self._validar_calendar_id(calendar_id, sucursal_id)
         cuerpo = {
             "timeMin": inicio.astimezone(ZONA_GUATEMALA).isoformat(),
             "timeMax": fin.astimezone(ZONA_GUATEMALA).isoformat(),
             "timeZone": ZONA_HORARIA_NOMBRE,
-            "items": [{"id": calendar_id}],
+            "items": [{"id": cal_id}],
         }
         try:
             respuesta = self._servicio_hilo().freebusy().query(body=cuerpo).execute()
@@ -148,7 +155,7 @@ class GoogleCalendarClient:
             logger.error("Error inesperado consultando freebusy para sucursal %s: %s", sucursal_id, type(exc).__name__)
             raise ErrorCalendario("No fue posible consultar la disponibilidad en Google Calendar.") from exc
 
-        datos_cal = respuesta.get("calendars", {}).get(calendar_id, {})
+        datos_cal = respuesta.get("calendars", {}).get(cal_id, {})
         if datos_cal.get("errors"):
             logger.error("Errores de freebusy en calendario de sucursal %s: %s", sucursal_id, datos_cal["errors"])
             raise ErrorCalendario("El calendario configurado para la sucursal no es accesible.")
@@ -164,24 +171,26 @@ class GoogleCalendarClient:
     def crear_evento(
         self,
         *,
+        calendar_id: str,
         sucursal_id: int,
         cita_id: int,
+        servicio_id: str,
         servicio_nombre: str,
         cliente_id: int,
         inicio: datetime,
         fin: datetime,
     ) -> str:
-        calendar_id = self._calendar_id(sucursal_id)
+        cal_id = self._validar_calendar_id(calendar_id, sucursal_id)
         inicio_gt = inicio.astimezone(ZONA_GUATEMALA)
         fin_gt = fin.astimezone(ZONA_GUATEMALA)
         evento = {
             "summary": f"Cita Robotín: {servicio_nombre}",
             "description": (
                 f"Cita #{cita_id}\n"
-                f"Servicio: {servicio_nombre}\n"
+                f"Servicio: {servicio_nombre} ({servicio_id})\n"
                 f"Sucursal: {sucursal_id}\n"
                 f"Cliente ID: {cliente_id}\n"
-                f"Estado: programada"
+                f"Estado: activa"
             ),
             "start": {
                 "dateTime": inicio_gt.isoformat(),
@@ -194,8 +203,9 @@ class GoogleCalendarClient:
             "extendedProperties": {
                 "private": {
                     "cita_id": str(cita_id),
+                    "servicio_id": servicio_id,
                     "sucursal_id": str(sucursal_id),
-                    "estado": "programada",
+                    "estado": "activa",
                 }
             },
         }
@@ -203,7 +213,7 @@ class GoogleCalendarClient:
             creado = (
                 self._servicio_hilo()
                 .events()
-                .insert(calendarId=calendar_id, body=evento)
+                .insert(calendarId=cal_id, body=evento)
                 .execute()
             )
         except HttpError as exc:
@@ -220,10 +230,16 @@ class GoogleCalendarClient:
             raise ErrorCalendario("Google Calendar no devolvió un identificador de evento válido.")
         return event_id.strip()
 
-    def eliminar_evento(self, sucursal_id: int, event_id: str) -> None:
-        calendar_id = self._calendar_id(sucursal_id)
+    def eliminar_evento(
+        self,
+        *,
+        calendar_id: str,
+        sucursal_id: int,
+        event_id: str,
+    ) -> None:
+        cal_id = self._validar_calendar_id(calendar_id, sucursal_id)
         try:
-            self._servicio_hilo().events().delete(calendarId=calendar_id, eventId=event_id).execute()
+            self._servicio_hilo().events().delete(calendarId=cal_id, eventId=event_id).execute()
         except HttpError as exc:
             if exc.status_code in (404, 410):
                 logger.warning(
@@ -243,23 +259,23 @@ class GoogleCalendarClient:
     def actualizar_asistencia_evento(
         self,
         *,
+        calendar_id: str,
         sucursal_id: int,
         event_id: str,
         cita_id: int,
         servicio_nombre: str,
         asistio: bool,
     ) -> None:
-        calendar_id = self._calendar_id(sucursal_id)
-        estado = "completada" if asistio else "no_asistio"
-        etiqueta = "Completada" if asistio else "No asistió"
+        cal_id = self._validar_calendar_id(calendar_id, sucursal_id)
+        etiqueta = "Asistió" if asistio else "No asistió"
         cuerpo = {
             "summary": f"[{etiqueta}] Cita Robotín: {servicio_nombre}",
             "extendedProperties": {
                 "private": {
                     "cita_id": str(cita_id),
                     "sucursal_id": str(sucursal_id),
-                    "estado": estado,
-                    "asistencia": "asistio" if asistio else "no_asistio",
+                    "estado": "activa",
+                    "asistio": "true" if asistio else "false",
                 }
             },
         }
@@ -267,7 +283,7 @@ class GoogleCalendarClient:
             (
                 self._servicio_hilo()
                 .events()
-                .patch(calendarId=calendar_id, eventId=event_id, body=cuerpo)
+                .patch(calendarId=cal_id, eventId=event_id, body=cuerpo)
                 .execute()
             )
         except HttpError as exc:

@@ -255,6 +255,7 @@ def test_configuracion_defecto_jwt_issuer_y_sin_audience(
     monkeypatch.delenv("JWT_AUDIENCE", raising=False)
 
     cfg = cargar_configuracion()
+    assert cfg.pg_db == "citas"
     assert cfg.jwt_issuer == "robotin-mcp-client"
     assert cfg.jwt_audience is None
     assert cfg.mcp_json_response is True

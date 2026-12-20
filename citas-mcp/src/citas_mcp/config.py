@@ -18,7 +18,6 @@ DEFAULT_ALLOWED_ORIGINS = (
     "http://localhost:8501",
     "http://127.0.0.1:8501",
 )
-DEFAULT_HORAS_MINIMAS_CANCELACION = 2
 DEFAULT_JWT_ISSUER = "robotin-mcp-client"
 
 
@@ -40,7 +39,6 @@ class ConfiguracionServidor:
     google_credentials_path: str | None
     google_credentials_json: str | None
     calendarios_por_sucursal: dict[int, str]
-    horas_minimas_cancelacion: int
     timezone: str = ZONA_HORARIA_NOMBRE
 
     @property
@@ -95,7 +93,6 @@ def _parsear_booleano_env(nombre: str, defecto: bool) -> bool:
 
 
 def _cargar_calendarios_por_sucursal() -> dict[int, str]:
-    raw_json = ""
     ruta = os.getenv("GOOGLE_CALENDAR_SUCURSALES_PATH", "").strip()
     if ruta:
         raw_json = Path(ruta).read_text(encoding="utf-8").strip()
@@ -150,11 +147,6 @@ def cargar_configuracion() -> ConfiguracionServidor:
 
     mcp_port = int(os.getenv("MCP_PORT", "8005"))
     pg_port = int(os.getenv("CITAS_PG_PORT", "5432"))
-    horas_minimas = int(
-        os.getenv("POLITICA_CANCELACION_HORAS_MINIMAS", str(DEFAULT_HORAS_MINIMAS_CANCELACION))
-    )
-    if horas_minimas < 0:
-        raise ValueError("POLITICA_CANCELACION_HORAS_MINIMAS no puede ser negativo.")
 
     leeway = int(os.getenv("JWT_LEEWAY_SECONDS", "0"))
     if leeway < 0:
@@ -172,7 +164,7 @@ def cargar_configuracion() -> ConfiguracionServidor:
         allowed_origins=_parsear_origenes_permitidos(),
         pg_host=os.getenv("CITAS_PG_HOST", "citas-db").strip(),
         pg_port=pg_port,
-        pg_db=os.getenv("POSTGRES_DB", "robotin_citas_db").strip(),
+        pg_db=os.getenv("POSTGRES_DB", "citas").strip(),
         pg_user=pg_user,
         pg_password=pg_password,
         jwt_public_key_pem=_cargar_clave_publica_jwt(),
@@ -182,5 +174,4 @@ def cargar_configuracion() -> ConfiguracionServidor:
         google_credentials_path=os.getenv("GOOGLE_CALENDAR_CREDENTIALS_PATH", "").strip() or None,
         google_credentials_json=os.getenv("GOOGLE_CALENDAR_CREDENTIALS_JSON", "").strip() or None,
         calendarios_por_sucursal=_cargar_calendarios_por_sucursal(),
-        horas_minimas_cancelacion=horas_minimas,
     )

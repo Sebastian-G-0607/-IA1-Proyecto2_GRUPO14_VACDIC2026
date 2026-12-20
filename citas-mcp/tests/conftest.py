@@ -1,4 +1,4 @@
-"""Fixtures compartidas para pruebas unitarias y de integracion MCP con PostgreSQL real."""
+"""Fixtures compartidas para pruebas unitarias y de integración MCP con PostgreSQL real."""
 
 from __future__ import annotations
 
@@ -29,6 +29,10 @@ from tests.fake_calendar import CalendarioSimulado
 TESTS_DIR = Path(__file__).resolve().parent
 FECHA_RELOJ_BASE = datetime(2026, 12, 20, 10, 0, 0, tzinfo=ZONA_GUATEMALA)
 
+CALENDARIO_FAKE_SUCURSAL_1 = "fake-cal-sucursal-1@group.calendar.google.com"
+CALENDARIO_FAKE_SUCURSAL_2 = "fake-cal-sucursal-2@group.calendar.google.com"
+CALENDARIO_FAKE_SUCURSAL_3 = "fake-cal-sucursal-3@group.calendar.google.com"
+
 
 def _pg_host() -> str:
     return os.getenv("CITAS_PG_HOST", "citas-db")
@@ -39,11 +43,11 @@ def _pg_port() -> int:
 
 
 def _pg_db() -> str:
-    return os.getenv("POSTGRES_DB", "robotin_citas_db")
+    return os.getenv("POSTGRES_DB", "citas")
 
 
 def _admin_dsn() -> str:
-    user = os.getenv("POSTGRES_USER", "citas_admin")
+    user = os.getenv("POSTGRES_USER", "postgres")
     password = os.getenv("POSTGRES_PASSWORD", "")
     if not password:
         pytest.skip("POSTGRES_PASSWORD no está configurada para reiniciar fixtures en PostgreSQL.")
@@ -136,15 +140,33 @@ def validador_jwt(par_claves_rsa: tuple[str, str]) -> ValidadorJWT:
 
 @pytest.fixture()
 def datos_pg_limpios() -> Iterator[None]:
-    """Reinicia las tablas con datos ficticios conocidos antes de cada prueba."""
+    """Reinicia agenda.cita con citas ficticias y configura calendarios simulados en sucursales 1 y 2.
+
+    Las sucursales 3 y 4 mantienen sus marcadores oficiales REEMPLAZAR_calendario_N@...
+    para verificar el manejo controlado de calendarios aún pendientes.
+    """
     sql_datos = (TESTS_DIR / "datos_prueba.sql").read_text(encoding="utf-8")
     with psycopg.connect(_admin_dsn(), autocommit=True) as conn:
         conn.execute(sql_datos)
+        conn.execute(
+            """
+            UPDATE agenda.horario_atencion
+            SET calendario_google = CASE sucursal_id
+              WHEN 1 THEN %s
+              WHEN 2 THEN %s
+              ELSE 'REEMPLAZAR_calendario_' || sucursal_id || '@group.calendar.google.com'
+            END
+            """,
+            (CALENDARIO_FAKE_SUCURSAL_1, CALENDARIO_FAKE_SUCURSAL_2),
+        )
     yield
     with psycopg.connect(_admin_dsn(), autocommit=True) as conn:
+        conn.execute("TRUNCATE TABLE agenda.cita RESTART IDENTITY;")
         conn.execute(
-            "TRUNCATE TABLE public.cita, public.horario_atencion, public.servicio "
-            "RESTART IDENTITY CASCADE;"
+            """
+            UPDATE agenda.horario_atencion
+            SET calendario_google = 'REEMPLAZAR_calendario_' || sucursal_id || '@group.calendar.google.com'
+            """
         )
 
 
@@ -159,7 +181,7 @@ def db_citas(datos_pg_limpios: None) -> Iterator[BaseDatosCitas]:
 
 @pytest.fixture()
 def calendario_simulado() -> CalendarioSimulado:
-    return CalendarioSimulado(sucursales={1, 2})
+    return CalendarioSimulado()
 
 
 @pytest.fixture()
@@ -176,7 +198,6 @@ def servicio_citas(
     return ServicioCitas(
         db=db_citas,
         calendario=calendario_simulado,
-        horas_minimas_cancelacion=2,
         reloj=lambda: reloj_controlado[0],
     )
 
@@ -202,6 +223,7 @@ def servidor_mcp_http(
             "http://127.0.0.1:6274",
             "http://localhost:8501",
         ),
+        json_response=True,
     )
     config = uvicorn.Config(app=app, host="127.0.0.1", port=puerto, log_level="warning")
     server = uvicorn.Server(config)

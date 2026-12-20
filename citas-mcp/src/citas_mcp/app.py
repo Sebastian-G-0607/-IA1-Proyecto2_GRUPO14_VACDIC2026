@@ -187,14 +187,12 @@ def crear_aplicacion_desde_config(
     cfg = config or cargar_configuracion()
     db = BaseDatosCitas(cfg.postgres_dsn)
     cliente_cal = calendario or GoogleCalendarClient(
-        calendarios_por_sucursal=cfg.calendarios_por_sucursal,
         credentials_path=cfg.google_credentials_path,
         credentials_json=cfg.google_credentials_json,
     )
     servicio = ServicioCitas(
         db=db,
         calendario=cliente_cal,
-        horas_minimas_cancelacion=cfg.horas_minimas_cancelacion,
     )
     validador = ValidadorJWT(
         public_key_pem=cfg.jwt_public_key_pem,

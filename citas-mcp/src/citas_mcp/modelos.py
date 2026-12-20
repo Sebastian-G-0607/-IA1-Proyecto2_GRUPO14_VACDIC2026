@@ -24,6 +24,20 @@ DIAS_SEMANA_ES: dict[int, str] = {
 }
 
 
+def es_calendario_google_valido(calendar_id: str | None) -> bool:
+    """Verifica que el identificador de Google Calendar sea real y no un marcador pendiente."""
+    if not isinstance(calendar_id, str):
+        return False
+    limpio = calendar_id.strip()
+    if not limpio:
+        return False
+    if limpio.upper().startswith("REEMPLAZAR_"):
+        return False
+    if limpio.lower() == "primary":
+        return False
+    return "@" in limpio
+
+
 class ErrorCitas(Exception):
     """Error base seguro para exponer al cliente MCP sin detalles internos."""
 
@@ -84,20 +98,28 @@ class UsuarioAutenticado:
 
 @dataclass(frozen=True, slots=True)
 class Servicio:
-    id: int
+    servicio_id: str
     nombre: str
-    descripcion: str | None
-    duracion_minutos: int
+    duracion_min: int
+    plazo_cancelacion_horas: int
 
 
 @dataclass(frozen=True, slots=True)
 class HorarioAtencion:
-    id: int
-    servicio_id: int
+    servicio_id: str
     sucursal_id: int
+    sucursal_nombre: str
     dia_semana: int
     hora_inicio: time
     hora_fin: time
+    calendario_google: str
+
+
+@dataclass(frozen=True, slots=True)
+class SucursalInfo:
+    sucursal_id: int
+    sucursal_nombre: str
+    calendario_google: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,30 +133,35 @@ class IntervaloTiempo:
 
 @dataclass(frozen=True, slots=True)
 class Cita:
-    id: int
+    cita_id: int
     cliente_id: int
-    servicio_id: int
-    servicio_nombre: str | None
     sucursal_id: int
-    fecha_inicio: datetime
-    fecha_fin: datetime
+    servicio_id: str
+    servicio_nombre: str | None
+    inicio: datetime
+    fin: datetime
     estado: str
-    asistencia: bool | None
-    google_calendar_event_id: str | None
+    asistio: bool | None
+    google_event_id: str | None
+    creada_en: datetime | None
+    creada_por: str
 
     def a_diccionario(self) -> dict[str, object]:
-        inicio_gt = self.fecha_inicio.astimezone(ZONA_GUATEMALA)
-        fin_gt = self.fecha_fin.astimezone(ZONA_GUATEMALA)
+        inicio_gt = self.inicio.astimezone(ZONA_GUATEMALA)
+        fin_gt = self.fin.astimezone(ZONA_GUATEMALA)
+        creada_gt = self.creada_en.astimezone(ZONA_GUATEMALA).isoformat() if self.creada_en else None
         return {
-            "id": self.id,
+            "cita_id": self.cita_id,
             "cliente_id": self.cliente_id,
+            "sucursal_id": self.sucursal_id,
             "servicio_id": self.servicio_id,
             "servicio_nombre": self.servicio_nombre,
-            "sucursal_id": self.sucursal_id,
-            "fecha_inicio": inicio_gt.isoformat(),
-            "fecha_fin": fin_gt.isoformat(),
+            "inicio": inicio_gt.isoformat(),
+            "fin": fin_gt.isoformat(),
             "estado": self.estado,
-            "asistencia": self.asistencia,
-            "google_calendar_event_id": self.google_calendar_event_id,
+            "asistio": self.asistio,
+            "google_event_id": self.google_event_id,
+            "creada_en": creada_gt,
+            "creada_por": self.creada_por,
             "zona_horaria": ZONA_HORARIA_NOMBRE,
         }

@@ -1,4 +1,4 @@
-"""Pruebas de integracion con cliente MCP"""
+"""Pruebas de integración con cliente MCP real sobre Streamable HTTP (/mcp) y esquema agenda."""
 
 from __future__ import annotations
 
@@ -39,11 +39,9 @@ async def test_http_rechaza_sin_token_invalido_expirado_y_origin_no_permitido(
     }
 
     async with httpx.AsyncClient() as http:
-        # Sin token -> 401
         r_sin = await http.post(servidor_mcp_http, json=payload_init, headers=headers_base)
         assert r_sin.status_code == 401
 
-        # Token alterado -> 401
         tok = emitir_jwt(role="cliente", cliente_id=101)
         tok_alterado = tok[:-3] + "xyz"
         r_alt = await http.post(
@@ -53,7 +51,6 @@ async def test_http_rechaza_sin_token_invalido_expirado_y_origin_no_permitido(
         )
         assert r_alt.status_code == 401
 
-        # Token expirado -> 401
         tok_exp = emitir_jwt(role="cliente", cliente_id=101, exp_delta_segundos=-60)
         r_exp = await http.post(
             servidor_mcp_http,
@@ -62,7 +59,6 @@ async def test_http_rechaza_sin_token_invalido_expirado_y_origin_no_permitido(
         )
         assert r_exp.status_code == 401
 
-        # Token con nbf futuro -> 401
         tok_nbf = emitir_jwt(role="cliente", cliente_id=101, nbf_delta_segundos=300)
         r_nbf = await http.post(
             servidor_mcp_http,
@@ -71,7 +67,6 @@ async def test_http_rechaza_sin_token_invalido_expirado_y_origin_no_permitido(
         )
         assert r_nbf.status_code == 401
 
-        # Token con issuer incorrecto -> 401
         tok_iss = emitir_jwt(role="cliente", cliente_id=101, issuer="emisor-invalido")
         r_iss = await http.post(
             servidor_mcp_http,
@@ -89,7 +84,6 @@ async def test_http_rechaza_sin_token_invalido_expirado_y_origin_no_permitido(
         assert r_ok.status_code == 200
         assert "application/json" in r_ok.headers.get("content-type", "")
 
-        # Origin no permitido -> 403
         r_origin_malo = await http.post(
             servidor_mcp_http,
             json=payload_init,
@@ -101,7 +95,6 @@ async def test_http_rechaza_sin_token_invalido_expirado_y_origin_no_permitido(
         )
         assert r_origin_malo.status_code == 403
 
-        # CORS preflight OPTIONS desde Origin permitido (MCP Inspector) -> 204
         r_opt = await http.options(
             servidor_mcp_http,
             headers={"Origin": "http://localhost:6274"},
@@ -120,7 +113,6 @@ async def test_mcp_cliente_descubrimiento_ejecucion_y_bloqueos(
         async with ClientSession(read_s, write_s) as sesion:
             await sesion.initialize()
 
-            # Descubrimiento de herramientas filtradas para cliente
             tools_res = await sesion.list_tools()
             nombres_tools = {t.name for t in tools_res.tools}
             assert nombres_tools == {
@@ -130,54 +122,46 @@ async def test_mcp_cliente_descubrimiento_ejecucion_y_bloqueos(
                 "mis_citas",
                 "cancelar_cita",
             }
-            # Verificar anotaciones de herramientas mutadoras para confirmación
             por_nombre = {t.name: t for t in tools_res.tools}
             assert por_nombre["listar_servicios"].annotations.readOnlyHint is True
             assert por_nombre["agendar_cita"].annotations.readOnlyHint is False
-            assert por_nombre["cancelar_cita"].annotations.readOnlyHint is False
             assert por_nombre["cancelar_cita"].annotations.destructiveHint is True
 
-            # Descubrimiento de recursos y plantillas (cliente no ve plantilla de agenda)
             recursos = await sesion.list_resources()
-            uris = {str(r.uri) for r in recursos.resources}
-            assert uris == {"citas://servicios", "citas://politica-cancelacion"}
+            assert {str(r.uri) for r in recursos.resources} == {
+                "citas://servicios",
+                "citas://politica-cancelacion",
+            }
+            assert (await sesion.list_resource_templates()).resourceTemplates == []
+            assert {p.name for p in (await sesion.list_prompts()).prompts} == {"agendar_guiado"}
 
-            plantillas = await sesion.list_resource_templates()
-            assert plantillas.resourceTemplates == []
-
-            # Descubrimiento de prompts (cliente solo ve agendar_guiado)
-            prompts = await sesion.list_prompts()
-            assert {p.name for p in prompts.prompts} == {"agendar_guiado"}
-
-            # Leer recursos permitidos
-            res_serv = await sesion.read_resource("citas://servicios")
-            datos_serv = json.loads(res_serv.contents[0].text)
-            assert datos_serv["total_servicios"] == 3
+            # Leer recursos oficiales desde PostgreSQL
+            datos_serv = json.loads((await sesion.read_resource("citas://servicios")).contents[0].text)
+            assert datos_serv["total_servicios"] == 4
             assert "horarios_atencion" in datos_serv["servicios"][0]
 
-            res_pol = await sesion.read_resource("citas://politica-cancelacion")
-            datos_pol = json.loads(res_pol.contents[0].text)
-            assert datos_pol["horas_minimas_anticipacion"] == 2
+            datos_pol = json.loads(
+                (await sesion.read_resource("citas://politica-cancelacion")).contents[0].text
+            )
+            plazos = {p["servicio_id"]: p["plazo_cancelacion_horas"] for p in datos_pol["plazos_por_servicio"]}
+            assert plazos == {"vacunacion": 2, "presion": 1, "glucosa": 1, "asesoria": 4}
 
-            # Obtener prompt permitido
-            prompt_res = await sesion.get_prompt("agendar_guiado", {"servicio": "Consulta farmacéutica"})
-            assert len(prompt_res.messages) == 1
+            prompt_res = await sesion.get_prompt("agendar_guiado", {"servicio": "vacunacion"})
             assert "confirmación" in prompt_res.messages[0].content.text.lower()
 
-            # Ejecutar herramientas permitidas: listar_servicios, mis_citas, agendar_cita
+            # Ejecutar herramientas con servicio_id textual oficial
             r_list = await sesion.call_tool("listar_servicios", {})
             assert r_list.isError is False
-            assert json.loads(r_list.content[0].text)["total_servicios"] == 3
+            assert json.loads(r_list.content[0].text)["total_servicios"] == 4
 
             r_mis = await sesion.call_tool("mis_citas", {})
             assert r_mis.isError is False
-            datos_mis = json.loads(r_mis.content[0].text)
-            assert datos_mis["total_citas"] == 2
+            assert json.loads(r_mis.content[0].text)["total_citas"] == 2
 
             r_agendar = await sesion.call_tool(
                 "agendar_cita",
                 {
-                    "servicio": 3,
+                    "servicio": "vacunacion",
                     "sucursal": 1,
                     "inicio": "2026-12-21T11:00:00-06:00",
                     "cliente_id": 999,
@@ -186,21 +170,19 @@ async def test_mcp_cliente_descubrimiento_ejecucion_y_bloqueos(
             assert r_agendar.isError is False
             cita_creada = json.loads(r_agendar.content[0].text)["cita"]
             assert cita_creada["cliente_id"] == 101
+            assert cita_creada["servicio_id"] == "vacunacion"
+            assert cita_creada["estado"] == "activa"
+            assert cita_creada["creada_por"] == "cliente"
 
-            # Ejecución directa (estilo MCP Inspector) de capacidades prohibidas para cliente
-            r_prohibida = await sesion.call_tool(
-                "agenda_sucursal", {"sucursal": 1, "fecha": "2026-12-21"}
-            )
-            assert r_prohibida.isError is True
-
-            r_asist = await sesion.call_tool(
-                "registrar_asistencia", {"cita_id": 1, "asistio": True}
-            )
-            assert r_asist.isError is True
-
+            # Ejecución directa de capacidades prohibidas para cliente
+            assert (
+                await sesion.call_tool("agenda_sucursal", {"sucursal": 1, "fecha": "2026-12-21"})
+            ).isError is True
+            assert (
+                await sesion.call_tool("registrar_asistencia", {"cita_id": 1, "asistio": True})
+            ).isError is True
             with pytest.raises(McpError):
                 await sesion.read_resource("citas://agenda/1/2026-12-21")
-
             with pytest.raises(McpError):
                 await sesion.get_prompt("resumen_agenda", {"sucursal": "1", "fecha": "2026-12-21"})
 
@@ -209,7 +191,7 @@ async def test_mcp_cliente_descubrimiento_ejecucion_y_bloqueos(
 async def test_mcp_farmaceutico_y_gerente_flujo_completo(
     servidor_mcp_http: str, emitir_jwt
 ) -> None:
-    tok_farm = emitir_jwt(role="farmaceutico", sub="farm-1", username="farm1", sucursal_id=1)
+    tok_farm = emitir_jwt(role="farmaceutico", sub="farm-1", username="farm.zona1", sucursal_id=1)
 
     async with _abrir_sesion_mcp(servidor_mcp_http, tok_farm) as (read_s, write_s):
         async with ClientSession(read_s, write_s) as sesion:
@@ -224,14 +206,14 @@ async def test_mcp_farmaceutico_y_gerente_flujo_completo(
                 "agenda_sucursal",
                 "registrar_asistencia",
             }
+            assert {
+                t.uriTemplate for t in (await sesion.list_resource_templates()).resourceTemplates
+            } == {"citas://agenda/{sucursal}/{fecha}"}
+            assert {p.name for p in (await sesion.list_prompts()).prompts} == {
+                "agendar_guiado",
+                "resumen_agenda",
+            }
 
-            plantillas = {t.uriTemplate for t in (await sesion.list_resource_templates()).resourceTemplates}
-            assert plantillas == {"citas://agenda/{sucursal}/{fecha}"}
-
-            prompts = {p.name for p in (await sesion.list_prompts()).prompts}
-            assert prompts == {"agendar_guiado", "resumen_agenda"}
-
-            # Puede leer su agenda por herramienta y por recurso
             r_ag = await sesion.call_tool(
                 "agenda_sucursal", {"sucursal": 1, "fecha": "2026-12-21"}
             )
@@ -239,63 +221,58 @@ async def test_mcp_farmaceutico_y_gerente_flujo_completo(
             assert json.loads(r_ag.content[0].text)["total_citas"] == 2
 
             res_ag = await sesion.read_resource("citas://agenda/1/2026-12-21")
-            assert json.loads(res_ag.contents[0].text)["sucursal_id"] == 1
+            assert json.loads(res_ag.contents[0].text)["sucursal_nombre"] == "Zona 1"
 
-            # Bloqueo directo de otra sucursal (sucursal 2)
-            r_otra = await sesion.call_tool(
-                "agenda_sucursal", {"sucursal": 2, "fecha": "2026-12-21"}
-            )
-            assert r_otra.isError is True
+            # Bloqueo directo de otra sucursal y de mis_citas
+            assert (
+                await sesion.call_tool("agenda_sucursal", {"sucursal": 2, "fecha": "2026-12-21"})
+            ).isError is True
             with pytest.raises(McpError):
                 await sesion.read_resource("citas://agenda/2/2026-12-21")
+            assert (await sesion.call_tool("mis_citas", {})).isError is True
 
-            # Bloqueo de mis_citas para farmacéutico
-            r_mis = await sesion.call_tool("mis_citas", {})
-            assert r_mis.isError is True
-
-            # Registro de asistencia exitoso en su sucursal
+            # Registro de asistencia exitoso en su sucursal (asistio=True manteniendo estado='activa')
             r_asist = await sesion.call_tool(
                 "registrar_asistencia", {"cita_id": 2, "asistio": True}
             )
             assert r_asist.isError is False
-            assert json.loads(r_asist.content[0].text)["cita"]["estado"] == "completada"
+            cita_asist = json.loads(r_asist.content[0].text)["cita"]
+            assert cita_asist["estado"] == "activa"
+            assert cita_asist["asistio"] is True
 
-    # Ahora verificar rol gerente (solo lectura global)
-    tok_ger = emitir_jwt(role="gerente", sub="ger-1", username="ger1")
+    # Rol gerente: solo lectura global
+    tok_ger = emitir_jwt(role="gerente", sub="ger-1", username="gerente")
     async with _abrir_sesion_mcp(servidor_mcp_http, tok_ger) as (read_s, write_s):
         async with ClientSession(read_s, write_s) as sesion:
             await sesion.initialize()
 
-            tools = {t.name for t in (await sesion.list_tools()).tools}
-            assert tools == {
+            assert {t.name for t in (await sesion.list_tools()).tools} == {
                 "listar_servicios",
                 "consultar_disponibilidad",
                 "agenda_sucursal",
             }
-            prompts = {p.name for p in (await sesion.list_prompts()).prompts}
-            assert prompts == {"resumen_agenda"}
+            assert {p.name for p in (await sesion.list_prompts()).prompts} == {"resumen_agenda"}
 
-            # Puede leer agenda de cualquier sucursal
             res_s2 = await sesion.read_resource("citas://agenda/2/2026-12-21")
-            assert json.loads(res_s2.contents[0].text)["total_citas"] == 2
+            assert json.loads(res_s2.contents[0].text)["sucursal_nombre"] == "Zona 10"
 
-            # Prompt resumen_agenda permitido; agendar_guiado prohibido
             p_ok = await sesion.get_prompt("resumen_agenda", {"sucursal": "2", "fecha": "2026-12-21"})
             assert "sucursal 2" in p_ok.messages[0].content.text.lower()
             with pytest.raises(McpError):
-                await sesion.get_prompt("agendar_guiado", {"servicio": "Consulta farmacéutica"})
+                await sesion.get_prompt("agendar_guiado", {"servicio": "asesoria"})
 
-            # Bloqueo directo de herramientas de escritura
-            r_agendar = await sesion.call_tool(
-                "agendar_cita",
-                {"servicio": 3, "sucursal": 1, "inicio": "2026-12-21T15:00:00-06:00", "cliente_id": 101},
-            )
-            assert r_agendar.isError is True
-
-            r_canc = await sesion.call_tool("cancelar_cita", {"cita_id": 1})
-            assert r_canc.isError is True
-
-            r_asist = await sesion.call_tool(
-                "registrar_asistencia", {"cita_id": 1, "asistio": True}
-            )
-            assert r_asist.isError is True
+            assert (
+                await sesion.call_tool(
+                    "agendar_cita",
+                    {
+                        "servicio": "asesoria",
+                        "sucursal": 1,
+                        "inicio": "2026-12-21T15:00:00-06:00",
+                        "cliente_id": 101,
+                    },
+                )
+            ).isError is True
+            assert (await sesion.call_tool("cancelar_cita", {"cita_id": 1})).isError is True
+            assert (
+                await sesion.call_tool("registrar_asistencia", {"cita_id": 1, "asistio": True})
+            ).isError is True

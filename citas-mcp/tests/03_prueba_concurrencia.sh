@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Prueba de concurrencia real usando dos sesiones simultáneas con robotin_citas.
+# Prueba de concurrencia real usando dos sesiones simultáneas con robotin_citas sobre agenda.cita.
 export PGPASSWORD="${CITAS_APP_PASSWORD:?Definir CITAS_APP_PASSWORD}"
 PGHOST_CONN="${PGHOST_CONN:-127.0.0.1}"
 PGPORT_CONN="${PGPORT_CONN:-5432}"
-DB_NAME="${POSTGRES_DB:-robotin_citas_db}"
+DB_NAME="${POSTGRES_DB:-citas}"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -16,8 +16,8 @@ psql -v ON_ERROR_STOP=1 -h "$PGHOST_CONN" -p "$PGPORT_CONN" -U robotin_citas -d 
 BEGIN;
 SET LOCAL app.rol = 'cliente';
 SET LOCAL app.cliente_id = '101';
-INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-VALUES (101, 3, 1, '2026-12-22 11:00:00-06', '2026-12-22 11:30:00-06');
+INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+VALUES (101, 1, 'asesoria', '2026-12-22 11:00:00-06', '2026-12-22 11:30:00-06', 'cliente');
 SELECT pg_sleep(1.5);
 COMMIT;
 SQL
@@ -30,8 +30,8 @@ psql -v ON_ERROR_STOP=1 -h "$PGHOST_CONN" -p "$PGPORT_CONN" -U robotin_citas -d 
 BEGIN;
 SET LOCAL app.rol = 'cliente';
 SET LOCAL app.cliente_id = '102';
-INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-VALUES (102, 3, 1, '2026-12-22 11:15:00-06', '2026-12-22 11:45:00-06');
+INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+VALUES (102, 1, 'asesoria', '2026-12-22 11:15:00-06', '2026-12-22 11:45:00-06', 'cliente');
 COMMIT;
 SQL
 PID2=$!
@@ -63,10 +63,10 @@ CONTEO_MISMA_SUCURSAL="$(
 BEGIN;
 SET LOCAL app.rol = 'gerente';
 SELECT count(*)
-FROM public.cita
+FROM agenda.cita
 WHERE sucursal_id = 1
-  AND fecha_inicio >= '2026-12-22 11:00:00-06'
-  AND fecha_inicio < '2026-12-22 12:00:00-06';
+  AND inicio >= '2026-12-22 11:00:00-06'
+  AND inicio < '2026-12-22 12:00:00-06';
 COMMIT;
 SQL
 )"
@@ -84,8 +84,8 @@ psql -v ON_ERROR_STOP=1 -h "$PGHOST_CONN" -p "$PGPORT_CONN" -U robotin_citas -d 
 BEGIN;
 SET LOCAL app.rol = 'cliente';
 SET LOCAL app.cliente_id = '101';
-INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-VALUES (101, 3, 1, '2026-12-22 12:00:00-06', '2026-12-22 12:30:00-06');
+INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+VALUES (101, 1, 'asesoria', '2026-12-22 12:00:00-06', '2026-12-22 12:30:00-06', 'cliente');
 SELECT pg_sleep(0.8);
 COMMIT;
 SQL
@@ -98,8 +98,8 @@ psql -v ON_ERROR_STOP=1 -h "$PGHOST_CONN" -p "$PGPORT_CONN" -U robotin_citas -d 
 BEGIN;
 SET LOCAL app.rol = 'cliente';
 SET LOCAL app.cliente_id = '102';
-INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-VALUES (102, 3, 2, '2026-12-22 12:00:00-06', '2026-12-22 12:30:00-06');
+INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+VALUES (102, 2, 'asesoria', '2026-12-22 12:00:00-06', '2026-12-22 12:30:00-06', 'cliente');
 COMMIT;
 SQL
 PID4=$!
