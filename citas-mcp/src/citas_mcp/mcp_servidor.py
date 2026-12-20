@@ -55,8 +55,9 @@ def _catalogo_herramientas() -> list[types.Tool]:
         types.Tool(
             name="listar_servicios",
             description=(
-                "Lista los servicios farmacéuticos disponibles para citas, su duración en minutos "
-                "y los identificadores de las sucursales donde se ofrecen."
+                "Lista los servicios farmacéuticos disponibles en agenda.servicio "
+                "(servicio_id textual, nombre, duracion_min, plazo_cancelacion_horas) "
+                "y las sucursales donde se ofrecen."
             ),
             inputSchema={
                 "type": "object",
@@ -74,20 +75,25 @@ def _catalogo_herramientas() -> list[types.Tool]:
         types.Tool(
             name="consultar_disponibilidad",
             description=(
-                "Consulta los horarios disponibles para un servicio en una sucursal y fecha específica "
-                "(YYYY-MM-DD), considerando horarios de atención, citas activas y Google Calendar."
+                "Consulta los espacios disponibles para un servicio en una sucursal y fecha específica "
+                "(YYYY-MM-DD), considerando horarios de atención en PostgreSQL, duración del servicio, "
+                "citas activas y bloques ocupados en Google Calendar."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "servicio": {
-                        "type": ["integer", "string"],
-                        "description": "ID numérico o nombre exacto del servicio farmacéutico.",
+                        "type": "string",
+                        "minLength": 1,
+                        "description": (
+                            "Identificador textual del servicio (ej. vacunacion, presion, glucosa, asesoria) "
+                            "o su nombre."
+                        ),
                     },
                     "sucursal": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Identificador numérico de la sucursal.",
+                        "description": "Identificador numérico de la sucursal (1..4).",
                     },
                     "fecha": {
                         "type": "string",
@@ -109,21 +115,26 @@ def _catalogo_herramientas() -> list[types.Tool]:
         types.Tool(
             name="agendar_cita",
             description=(
-                "[ACCIÓN DE ESCRITURA - REQUIERE CONFIRMACIÓN DEL USUARIO] Registra una nueva cita en "
-                "PostgreSQL y crea su evento en Google Calendar. Para el rol cliente se usa exclusivamente "
-                "el identificador del JWT; para farmacéutico requiere cliente_id y opera solo en su sucursal."
+                "[ACCIÓN DE ESCRITURA - REQUIERE CONFIRMACIÓN DEL USUARIO] Registra una nueva cita "
+                "activa en PostgreSQL (esquema agenda) y crea su evento en Google Calendar. Para el rol "
+                "cliente se usa exclusivamente el cliente_id del JWT; para farmacéutico requiere cliente_id "
+                "y opera solo en su sucursal."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "servicio": {
-                        "type": ["integer", "string"],
-                        "description": "ID numérico o nombre exacto del servicio.",
+                        "type": "string",
+                        "minLength": 1,
+                        "description": (
+                            "Identificador textual del servicio (ej. vacunacion, presion, glucosa, asesoria) "
+                            "o su nombre."
+                        ),
                     },
                     "sucursal": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Identificador numérico de la sucursal.",
+                        "description": "Identificador numérico de la sucursal (1..4).",
                     },
                     "inicio": {
                         "type": "string",
@@ -155,7 +166,7 @@ def _catalogo_herramientas() -> list[types.Tool]:
         types.Tool(
             name="mis_citas",
             description=(
-                "Devuelve las citas futuras del cliente autenticado, consultadas en PostgreSQL "
+                "Devuelve las citas futuras del cliente autenticado, consultadas en agenda.cita "
                 "bajo seguridad por filas (RLS)."
             ),
             inputSchema={
@@ -174,8 +185,9 @@ def _catalogo_herramientas() -> list[types.Tool]:
         types.Tool(
             name="cancelar_cita",
             description=(
-                "[ACCIÓN DESTRUCTIVA - REQUIERE CONFIRMACIÓN DEL USUARIO] Cancela una cita programada "
-                "y elimina su evento en Google Calendar respetando la propiedad, sucursal y política de cancelación."
+                "[ACCIÓN DESTRUCTIVA - REQUIERE CONFIRMACIÓN DEL USUARIO] Cancela una cita activa "
+                "y elimina su evento en Google Calendar respetando la propiedad, la sucursal y el plazo "
+                "de cancelación configurado por servicio en PostgreSQL."
             ),
             inputSchema={
                 "type": "object",
@@ -183,7 +195,7 @@ def _catalogo_herramientas() -> list[types.Tool]:
                     "cita_id": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Identificador numérico de la cita a cancelar.",
+                        "description": "Identificador numérico de la cita (cita_id) a cancelar.",
                     },
                 },
                 "required": ["cita_id"],
@@ -209,7 +221,7 @@ def _catalogo_herramientas() -> list[types.Tool]:
                     "sucursal": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Identificador numérico de la sucursal.",
+                        "description": "Identificador numérico de la sucursal (1..4).",
                     },
                     "fecha": {
                         "type": "string",
@@ -231,8 +243,8 @@ def _catalogo_herramientas() -> list[types.Tool]:
         types.Tool(
             name="registrar_asistencia",
             description=(
-                "[ACCIÓN DE ESCRITURA - REQUIERE CONFIRMACIÓN DEL USUARIO] Registra si el cliente asistió "
-                "(true -> completada, false -> no_asistio) en una cita de la sucursal del farmacéutico "
+                "[ACCIÓN DE ESCRITURA - REQUIERE CONFIRMACIÓN DEL USUARIO] Registra en agenda.cita.asistio "
+                "si el cliente asistió (true/false) en una cita activa de la sucursal del farmacéutico "
                 "y actualiza el evento correspondiente en Google Calendar."
             ),
             inputSchema={
@@ -241,7 +253,7 @@ def _catalogo_herramientas() -> list[types.Tool]:
                     "cita_id": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Identificador numérico de la cita.",
+                        "description": "Identificador numérico de la cita (cita_id).",
                     },
                     "asistio": {
                         "type": "boolean",
@@ -267,9 +279,9 @@ def crear_servidor_mcp(servicio_citas: ServicioCitas) -> Server:
     servidor = Server(
         "robotin-citas-mcp",
         instructions=(
-            "Servidor MCP de citas farmacéuticas de Robotín (zona horaria America/Guatemala). "
-            "Solicita confirmación explícita al usuario antes de ejecutar agendar_cita, "
-            "cancelar_cita o registrar_asistencia."
+            "Servidor MCP de citas farmacéuticas de Robotín (zona horaria America/Guatemala, "
+            "esquema oficial agenda). Solicita confirmación explícita al usuario antes de ejecutar "
+            "agendar_cita, cancelar_cita o registrar_asistencia."
         ),
     )
     todas_las_herramientas = _catalogo_herramientas()
@@ -372,14 +384,14 @@ def crear_servidor_mcp(servicio_citas: ServicioCitas) -> Server:
                 uri=AnyUrl(URI_SERVICIOS),
                 name="servicios",
                 title="Catálogo de servicios y horarios de atención",
-                description="Servicios disponibles, duración, sucursales y horarios de atención.",
+                description="Servicios oficiales, duración, plazo de cancelación, sucursales y horarios de atención.",
                 mimeType="application/json",
             ),
             types.Resource(
                 uri=AnyUrl(URI_POLITICA_CANCELACION),
                 name="politica-cancelacion",
                 title="Política de cancelación de citas",
-                description="Condiciones, roles habilitados y plazo mínimo de anticipación para cancelar.",
+                description="Condiciones, roles habilitados y plazo mínimo de anticipación por servicio.",
                 mimeType="application/json",
             ),
         ]
@@ -415,7 +427,9 @@ def crear_servidor_mcp(servicio_citas: ServicioCitas) -> Server:
                 return _serializar_json(datos)
 
             if uri_str == URI_POLITICA_CANCELACION:
-                datos = servicio_citas.obtener_politica_cancelacion(usuario)
+                datos = await anyio.to_thread.run_sync(
+                    lambda: servicio_citas.obtener_politica_cancelacion(usuario)
+                )
                 return _serializar_json(datos)
 
             coincidencia = _PATRON_URI_AGENDA.match(uri_str)
@@ -452,7 +466,7 @@ def crear_servidor_mcp(servicio_citas: ServicioCitas) -> Server:
                     arguments=[
                         types.PromptArgument(
                             name="servicio",
-                            description="Nombre o identificador del servicio farmacéutico solicitado.",
+                            description="Identificador (vacunacion, presion, glucosa, asesoria) o nombre del servicio.",
                             required=True,
                         )
                     ],
@@ -465,7 +479,7 @@ def crear_servidor_mcp(servicio_citas: ServicioCitas) -> Server:
                     name="resumen_agenda",
                     title="Resumen operativo de agenda",
                     description=(
-                        "Guía al asistente para presentar citas programadas, horarios disponibles "
+                        "Guía al asistente para presentar citas activas, canceladas, horarios disponibles "
                         "y resumen de asistencia de una sucursal."
                     ),
                     arguments=[
@@ -518,12 +532,12 @@ def crear_servidor_mcp(servicio_citas: ServicioCitas) -> Server:
                     f"Asiste al usuario para agendar una cita del servicio '{servicio_txt}' "
                     "en zona horaria America/Guatemala.\n"
                     f"1. {nota_rol}\n"
-                    "2. Verifica el servicio y las sucursales habilitadas con `listar_servicios` o `citas://servicios`.\n"
+                    "2. Verifica el servicio, duración y sucursales habilitadas con `listar_servicios` o `citas://servicios`.\n"
                     "3. Solicita los datos faltantes (sucursal y fecha YYYY-MM-DD; además cliente_id si eres farmacéutico).\n"
                     "4. Consulta espacios reales con `consultar_disponibilidad(servicio, sucursal, fecha)`.\n"
                     "5. Propón horarios disponibles claros y pide confirmación explícita con servicio, sucursal, "
                     "fecha y hora exacta antes de invocar `agendar_cita`.\n"
-                    "6. Menciona la política de cancelación disponible en `citas://politica-cancelacion`."
+                    "6. Informa el plazo de cancelación aplicable a ese servicio consultando `citas://politica-cancelacion`."
                 )
                 return types.GetPromptResult(
                     description=f"Flujo guiado para agendar '{servicio_txt}'.",
@@ -557,8 +571,8 @@ def crear_servidor_mcp(servicio_citas: ServicioCitas) -> Server:
                     "2. Consulta los servicios vigentes con `listar_servicios` y verifica espacios libres "
                     "relevantes con `consultar_disponibilidad`.\n"
                     "3. Presenta:\n"
-                    "   - Total de citas y desglose por estado (programada, completada, cancelada, no_asistio).\n"
-                    "   - Lista cronológica de citas del día con horario, servicio, cliente_id y asistencia.\n"
+                    "   - Total de citas y desglose de activas, canceladas y asistencia (asistió, no asistió, pendiente).\n"
+                    "   - Lista cronológica de citas del día con horario, servicio, cliente_id, estado y asistencia.\n"
                     "   - Espacios disponibles destacados para nuevas reservas.\n"
                     "4. No modifiques registros salvo solicitud y confirmación explícita (y nunca si el rol es gerente)."
                 )

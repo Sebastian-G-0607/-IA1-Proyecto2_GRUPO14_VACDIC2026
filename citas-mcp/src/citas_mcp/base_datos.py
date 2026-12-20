@@ -23,6 +23,7 @@ from citas_mcp.modelos import (
     HorarioAtencion,
     IntervaloTiempo,
     Servicio,
+    SucursalInfo,
     UsuarioAutenticado,
 )
 
@@ -49,21 +50,23 @@ def _mapear_error_pg(exc: psycopg.Error) -> ErrorCitas:
 
 def _fila_a_cita(fila: dict[str, Any], servicio_nombre: str | None = None) -> Cita:
     return Cita(
-        id=int(fila["id"]),
+        cita_id=int(fila["cita_id"]),
         cliente_id=int(fila["cliente_id"]),
-        servicio_id=int(fila["servicio_id"]),
-        servicio_nombre=fila.get("servicio_nombre", servicio_nombre),
         sucursal_id=int(fila["sucursal_id"]),
-        fecha_inicio=fila["fecha_inicio"],
-        fecha_fin=fila["fecha_fin"],
+        servicio_id=str(fila["servicio_id"]),
+        servicio_nombre=fila.get("servicio_nombre", servicio_nombre),
+        inicio=fila["inicio"],
+        fin=fila["fin"],
         estado=str(fila["estado"]),
-        asistencia=fila["asistencia"],
-        google_calendar_event_id=fila["google_calendar_event_id"],
+        asistio=fila["asistio"],
+        google_event_id=fila["google_event_id"],
+        creada_en=fila.get("creada_en"),
+        creada_por=str(fila["creada_por"]),
     )
 
 
 class BaseDatosCitas:
-    """Administra conexiones y consultas parametrizadas a PostgreSQL bajo RLS."""
+    """Administra conexiones y consultas parametrizadas a PostgreSQL (esquema agenda) bajo RLS."""
 
     def __init__(self, dsn: str, min_size: int = 1, max_size: int = 10) -> None:
         self._pool = ConnectionPool(
@@ -114,29 +117,29 @@ class BaseDatosCitas:
     def listar_servicios(self, cur: psycopg.Cursor[dict[str, Any]]) -> list[Servicio]:
         cur.execute(
             """
-            SELECT id, nombre, descripcion, duracion_minutos
-            FROM public.servicio
-            ORDER BY id
+            SELECT servicio_id, nombre, duracion_min, plazo_cancelacion_horas
+            FROM agenda.servicio
+            ORDER BY servicio_id
             """
         )
         return [
             Servicio(
-                id=int(fila["id"]),
+                servicio_id=str(fila["servicio_id"]),
                 nombre=str(fila["nombre"]),
-                descripcion=fila["descripcion"],
-                duracion_minutos=int(fila["duracion_minutos"]),
+                duracion_min=int(fila["duracion_min"]),
+                plazo_cancelacion_horas=int(fila["plazo_cancelacion_horas"]),
             )
             for fila in cur.fetchall()
         ]
 
     def buscar_servicio_por_id(
-        self, cur: psycopg.Cursor[dict[str, Any]], servicio_id: int
+        self, cur: psycopg.Cursor[dict[str, Any]], servicio_id: str
     ) -> Servicio | None:
         cur.execute(
             """
-            SELECT id, nombre, descripcion, duracion_minutos
-            FROM public.servicio
-            WHERE id = %s
+            SELECT servicio_id, nombre, duracion_min, plazo_cancelacion_horas
+            FROM agenda.servicio
+            WHERE lower(btrim(servicio_id)) = lower(btrim(%s))
             """,
             (servicio_id,),
         )
@@ -144,10 +147,10 @@ class BaseDatosCitas:
         if fila is None:
             return None
         return Servicio(
-            id=int(fila["id"]),
+            servicio_id=str(fila["servicio_id"]),
             nombre=str(fila["nombre"]),
-            descripcion=fila["descripcion"],
-            duracion_minutos=int(fila["duracion_minutos"]),
+            duracion_min=int(fila["duracion_min"]),
+            plazo_cancelacion_horas=int(fila["plazo_cancelacion_horas"]),
         )
 
     def buscar_servicio_por_nombre(
@@ -155,8 +158,8 @@ class BaseDatosCitas:
     ) -> Servicio | None:
         cur.execute(
             """
-            SELECT id, nombre, descripcion, duracion_minutos
-            FROM public.servicio
+            SELECT servicio_id, nombre, duracion_min, plazo_cancelacion_horas
+            FROM agenda.servicio
             WHERE lower(btrim(nombre)) = lower(btrim(%s))
             """,
             (nombre,),
@@ -165,17 +168,17 @@ class BaseDatosCitas:
         if fila is None:
             return None
         return Servicio(
-            id=int(fila["id"]),
+            servicio_id=str(fila["servicio_id"]),
             nombre=str(fila["nombre"]),
-            descripcion=fila["descripcion"],
-            duracion_minutos=int(fila["duracion_minutos"]),
+            duracion_min=int(fila["duracion_min"]),
+            plazo_cancelacion_horas=int(fila["plazo_cancelacion_horas"]),
         )
 
     def listar_horarios(
         self,
         cur: psycopg.Cursor[dict[str, Any]],
         *,
-        servicio_id: int | None = None,
+        servicio_id: str | None = None,
         sucursal_id: int | None = None,
         dia_semana: int | None = None,
     ) -> list[HorarioAtencion]:
@@ -194,8 +197,9 @@ class BaseDatosCitas:
         where = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
         cur.execute(
             f"""
-            SELECT id, servicio_id, sucursal_id, dia_semana, hora_inicio, hora_fin
-            FROM public.horario_atencion
+            SELECT servicio_id, sucursal_id, sucursal_nombre, dia_semana,
+                   hora_inicio, hora_fin, calendario_google
+            FROM agenda.horario_atencion
             {where}
             ORDER BY servicio_id, sucursal_id, dia_semana, hora_inicio
             """,
@@ -203,31 +207,70 @@ class BaseDatosCitas:
         )
         return [
             HorarioAtencion(
-                id=int(fila["id"]),
-                servicio_id=int(fila["servicio_id"]),
+                servicio_id=str(fila["servicio_id"]),
                 sucursal_id=int(fila["sucursal_id"]),
+                sucursal_nombre=str(fila["sucursal_nombre"]),
                 dia_semana=int(fila["dia_semana"]),
                 hora_inicio=fila["hora_inicio"],
                 hora_fin=fila["hora_fin"],
+                calendario_google=str(fila["calendario_google"]),
             )
             for fila in cur.fetchall()
         ]
 
-    def existe_sucursal_en_horarios(
+    def obtener_sucursal(
         self, cur: psycopg.Cursor[dict[str, Any]], sucursal_id: int
-    ) -> bool:
+    ) -> SucursalInfo | None:
         cur.execute(
             """
-            SELECT EXISTS (
-                SELECT 1
-                FROM public.horario_atencion
-                WHERE sucursal_id = %s
-            ) AS existe
+            SELECT sucursal_id, sucursal_nombre, calendario_google
+            FROM agenda.horario_atencion
+            WHERE sucursal_id = %s
+            ORDER BY servicio_id, dia_semana, hora_inicio
+            LIMIT 1
             """,
             (sucursal_id,),
         )
         fila = cur.fetchone()
-        return bool(fila and fila["existe"])
+        if fila is None:
+            return None
+        return SucursalInfo(
+            sucursal_id=int(fila["sucursal_id"]),
+            sucursal_nombre=str(fila["sucursal_nombre"]),
+            calendario_google=str(fila["calendario_google"]),
+        )
+
+    def obtener_calendario_sucursal(
+        self,
+        cur: psycopg.Cursor[dict[str, Any]],
+        sucursal_id: int,
+        servicio_id: str | None = None,
+    ) -> str | None:
+        if servicio_id is not None:
+            cur.execute(
+                """
+                SELECT calendario_google
+                FROM agenda.horario_atencion
+                WHERE sucursal_id = %s AND servicio_id = %s
+                LIMIT 1
+                """,
+                (sucursal_id, servicio_id),
+            )
+            fila = cur.fetchone()
+            if fila is not None:
+                return str(fila["calendario_google"])
+
+        cur.execute(
+            """
+            SELECT calendario_google
+            FROM agenda.horario_atencion
+            WHERE sucursal_id = %s
+            LIMIT 1
+            """,
+            (sucursal_id,),
+        )
+        fila = cur.fetchone()
+        return str(fila["calendario_google"]) if fila is not None else None
 
     def obtener_bloques_ocupados(
         self,
@@ -238,13 +281,13 @@ class BaseDatosCitas:
     ) -> list[IntervaloTiempo]:
         cur.execute(
             """
-            SELECT fecha_inicio, fecha_fin
-            FROM public.obtener_bloques_ocupados_sucursal(%s, %s, %s)
+            SELECT inicio, fin
+            FROM agenda.obtener_bloques_ocupados_sucursal(%s, %s, %s)
             """,
             (sucursal_id, inicio, fin),
         )
         return [
-            IntervaloTiempo(inicio=fila["fecha_inicio"], fin=fila["fecha_fin"])
+            IntervaloTiempo(inicio=fila["inicio"], fin=fila["fin"])
             for fila in cur.fetchall()
         ]
 
@@ -266,23 +309,24 @@ class BaseDatosCitas:
         cur: psycopg.Cursor[dict[str, Any]],
         *,
         cliente_id: int,
-        servicio_id: int,
-        servicio_nombre: str,
         sucursal_id: int,
-        fecha_inicio: datetime,
-        fecha_fin: datetime,
+        servicio_id: str,
+        servicio_nombre: str,
+        inicio: datetime,
+        fin: datetime,
+        creada_por: str,
     ) -> Cita:
         cur.execute(
             """
-            INSERT INTO public.cita (
-                cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin
+            INSERT INTO agenda.cita (
+                cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por
             )
-            VALUES (%s, %s, %s, %s, %s)
-            RETURNING id, cliente_id, servicio_id, sucursal_id,
-                      fecha_inicio, fecha_fin, estado, asistencia,
-                      google_calendar_event_id
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING cita_id, cliente_id, sucursal_id, servicio_id,
+                      inicio, fin, estado, asistio, google_event_id,
+                      creada_en, creada_por
             """,
-            (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin),
+            (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por),
         )
         fila = cur.fetchone()
         assert fila is not None
@@ -293,19 +337,19 @@ class BaseDatosCitas:
         cur: psycopg.Cursor[dict[str, Any]],
         *,
         cita_id: int,
-        event_id: str,
+        google_event_id: str,
         servicio_nombre: str | None = None,
     ) -> Cita:
         cur.execute(
             """
-            UPDATE public.cita
-            SET google_calendar_event_id = %s
-            WHERE id = %s
-            RETURNING id, cliente_id, servicio_id, sucursal_id,
-                      fecha_inicio, fecha_fin, estado, asistencia,
-                      google_calendar_event_id
+            UPDATE agenda.cita
+            SET google_event_id = %s
+            WHERE cita_id = %s
+            RETURNING cita_id, cliente_id, sucursal_id, servicio_id,
+                      inicio, fin, estado, asistio, google_event_id,
+                      creada_en, creada_por
             """,
-            (event_id, cita_id),
+            (google_event_id, cita_id),
         )
         fila = cur.fetchone()
         if fila is None:
@@ -314,34 +358,37 @@ class BaseDatosCitas:
 
     def obtener_cita_para_actualizar(
         self, cur: psycopg.Cursor[dict[str, Any]], cita_id: int
-    ) -> Cita | None:
+    ) -> tuple[Cita, int] | None:
         cur.execute(
             """
-            SELECT c.id, c.cliente_id, c.servicio_id, s.nombre AS servicio_nombre,
-                   c.sucursal_id, c.fecha_inicio, c.fecha_fin, c.estado,
-                   c.asistencia, c.google_calendar_event_id
-            FROM public.cita c
-            JOIN public.servicio s ON s.id = c.servicio_id
-            WHERE c.id = %s
+            SELECT c.cita_id, c.cliente_id, c.sucursal_id, c.servicio_id,
+                   s.nombre AS servicio_nombre, s.plazo_cancelacion_horas,
+                   c.inicio, c.fin, c.estado, c.asistio, c.google_event_id,
+                   c.creada_en, c.creada_por
+            FROM agenda.cita c
+            JOIN agenda.servicio s ON s.servicio_id = c.servicio_id
+            WHERE c.cita_id = %s
             FOR UPDATE OF c
             """,
             (cita_id,),
         )
         fila = cur.fetchone()
-        return _fila_a_cita(fila) if fila is not None else None
+        if fila is None:
+            return None
+        return _fila_a_cita(fila), int(fila["plazo_cancelacion_horas"])
 
     def listar_citas_futuras_cliente(
         self, cur: psycopg.Cursor[dict[str, Any]], desde: datetime
     ) -> list[Cita]:
         cur.execute(
             """
-            SELECT c.id, c.cliente_id, c.servicio_id, s.nombre AS servicio_nombre,
-                   c.sucursal_id, c.fecha_inicio, c.fecha_fin, c.estado,
-                   c.asistencia, c.google_calendar_event_id
-            FROM public.cita c
-            JOIN public.servicio s ON s.id = c.servicio_id
-            WHERE c.fecha_inicio >= %s
-            ORDER BY c.fecha_inicio ASC
+            SELECT c.cita_id, c.cliente_id, c.sucursal_id, c.servicio_id,
+                   s.nombre AS servicio_nombre, c.inicio, c.fin, c.estado,
+                   c.asistio, c.google_event_id, c.creada_en, c.creada_por
+            FROM agenda.cita c
+            JOIN agenda.servicio s ON s.servicio_id = c.servicio_id
+            WHERE c.inicio >= %s
+            ORDER BY c.inicio ASC
             """,
             (desde,),
         )
@@ -357,15 +404,15 @@ class BaseDatosCitas:
     ) -> list[Cita]:
         cur.execute(
             """
-            SELECT c.id, c.cliente_id, c.servicio_id, s.nombre AS servicio_nombre,
-                   c.sucursal_id, c.fecha_inicio, c.fecha_fin, c.estado,
-                   c.asistencia, c.google_calendar_event_id
-            FROM public.cita c
-            JOIN public.servicio s ON s.id = c.servicio_id
+            SELECT c.cita_id, c.cliente_id, c.sucursal_id, c.servicio_id,
+                   s.nombre AS servicio_nombre, c.inicio, c.fin, c.estado,
+                   c.asistio, c.google_event_id, c.creada_en, c.creada_por
+            FROM agenda.cita c
+            JOIN agenda.servicio s ON s.servicio_id = c.servicio_id
             WHERE c.sucursal_id = %s
-              AND c.fecha_inicio >= %s
-              AND c.fecha_inicio < %s
-            ORDER BY c.fecha_inicio ASC
+              AND c.inicio >= %s
+              AND c.inicio < %s
+            ORDER BY c.inicio ASC
             """,
             (sucursal_id, inicio_dia, fin_dia),
         )
@@ -379,12 +426,12 @@ class BaseDatosCitas:
     ) -> Cita | None:
         cur.execute(
             """
-            UPDATE public.cita
+            UPDATE agenda.cita
             SET estado = 'cancelada'
-            WHERE id = %s
-            RETURNING id, cliente_id, servicio_id, sucursal_id,
-                      fecha_inicio, fecha_fin, estado, asistencia,
-                      google_calendar_event_id
+            WHERE cita_id = %s
+            RETURNING cita_id, cliente_id, sucursal_id, servicio_id,
+                      inicio, fin, estado, asistio, google_event_id,
+                      creada_en, creada_por
             """,
             (cita_id,),
         )
@@ -399,18 +446,16 @@ class BaseDatosCitas:
         asistio: bool,
         servicio_nombre: str | None = None,
     ) -> Cita | None:
-        nuevo_estado = "completada" if asistio else "no_asistio"
         cur.execute(
             """
-            UPDATE public.cita
-            SET estado = %s,
-                asistencia = %s
-            WHERE id = %s
-            RETURNING id, cliente_id, servicio_id, sucursal_id,
-                      fecha_inicio, fecha_fin, estado, asistencia,
-                      google_calendar_event_id
+            UPDATE agenda.cita
+            SET asistio = %s
+            WHERE cita_id = %s
+            RETURNING cita_id, cliente_id, sucursal_id, servicio_id,
+                      inicio, fin, estado, asistio, google_event_id,
+                      creada_en, creada_por
             """,
-            (nuevo_estado, asistio, cita_id),
+            (asistio, cita_id),
         )
         fila = cur.fetchone()
         return _fila_a_cita(fila, servicio_nombre=servicio_nombre) if fila is not None else None

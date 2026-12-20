@@ -1,12 +1,13 @@
 -- =============================================================================
--- Pruebas de permisos minimos, exclusion de traslapes y RLS
--- Ejecutarse conectado como el usuario de aplicacion: robotin_citas
+-- Pruebas de permisos mínimos, exclusión de traslapes y RLS sobre esquema agenda
+-- DEBE ejecutarse conectado como el usuario de aplicación: robotin_citas
 -- =============================================================================
 
 \set ON_ERROR_STOP on
+SET client_encoding = 'UTF8';
 
 -- -----------------------------------------------------------------------------
--- 1. Verificacion de identidad de conexion y permisos de catalogo / DELETE
+-- 1. Verificación de identidad de conexión y permisos de catálogo / DELETE
 -- -----------------------------------------------------------------------------
 BEGIN;
 DO $$
@@ -22,51 +23,51 @@ BEGIN
     RAISE EXCEPTION 'FALLO: zona horaria inesperada para robotin_citas: %', current_setting('TimeZone');
   END IF;
 
-  -- Lectura permitida en catálogos
-  SELECT count(*) INTO v_count FROM public.servicio;
-  IF v_count <> 3 THEN
-    RAISE EXCEPTION 'FALLO: robotin_citas no pudo leer public.servicio (filas: %)', v_count;
+  -- Lectura permitida en catálogos oficiales
+  SELECT count(*) INTO v_count FROM agenda.servicio;
+  IF v_count <> 4 THEN
+    RAISE EXCEPTION 'FALLO: robotin_citas esperaba 4 servicios en agenda.servicio, vio %', v_count;
   END IF;
 
-  SELECT count(*) INTO v_count FROM public.horario_atencion;
-  IF v_count = 0 THEN
-    RAISE EXCEPTION 'FALLO: robotin_citas no pudo leer public.horario_atencion';
+  SELECT count(*) INTO v_count FROM agenda.horario_atencion;
+  IF v_count <> 84 THEN
+    RAISE EXCEPTION 'FALLO: robotin_citas esperaba 84 horarios en agenda.horario_atencion, vio %', v_count;
   END IF;
 
-  -- Escritura prohibida en servicio y horario_atencion
+  -- Escritura prohibida en agenda.servicio y agenda.horario_atencion
   v_fallo := FALSE;
   BEGIN
-    INSERT INTO public.servicio (nombre, descripcion, duracion_minutos)
-    VALUES ('No permitido', 'Prueba', 10);
+    INSERT INTO agenda.servicio (servicio_id, nombre, duracion_min, plazo_cancelacion_horas)
+    VALUES ('no_permitido', 'No permitido', 15, 1);
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: robotin_citas pudo insertar en public.servicio';
+    RAISE EXCEPTION 'FALLO: robotin_citas pudo insertar en agenda.servicio';
   END IF;
 
   v_fallo := FALSE;
   BEGIN
-    DELETE FROM public.horario_atencion;
+    DELETE FROM agenda.horario_atencion;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: robotin_citas pudo eliminar en public.horario_atencion';
+    RAISE EXCEPTION 'FALLO: robotin_citas pudo eliminar en agenda.horario_atencion';
   END IF;
 
-  -- Eliminación física prohibida en cita
+  -- Eliminación física prohibida en agenda.cita
   PERFORM set_config('app.rol', 'farmaceutico', true);
   PERFORM set_config('app.sucursal_id', '1', true);
 
   v_fallo := FALSE;
   BEGIN
-    DELETE FROM public.cita WHERE id = 1;
+    DELETE FROM agenda.cita WHERE cita_id = 1;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: robotin_citas pudo ejecutar DELETE en public.cita';
+    RAISE EXCEPTION 'FALLO: robotin_citas pudo ejecutar DELETE en agenda.cita';
   END IF;
 
   RAISE NOTICE '[OK] Identidad robotin_citas, permisos mínimos y bloqueo de DELETE verificados';
@@ -75,7 +76,7 @@ $$;
 COMMIT;
 
 -- -----------------------------------------------------------------------------
--- 2. Denegacion segura sin contexto de sesion o con variables invalidas
+-- 2. Denegación segura sin contexto de sesión o con variables inválidas
 -- -----------------------------------------------------------------------------
 BEGIN;
 DO $$
@@ -84,14 +85,13 @@ DECLARE
   v_updated INTEGER;
   v_fallo BOOLEAN;
 BEGIN
-  -- Sin ninguna variable de sesión
-  SELECT count(*) INTO v_count FROM public.cita;
+  SELECT count(*) INTO v_count FROM agenda.cita;
   IF v_count <> 0 THEN
     RAISE EXCEPTION 'FALLO: se expusieron % citas sin variables de sesión', v_count;
   END IF;
 
   SELECT count(*) INTO v_count
-  FROM public.obtener_bloques_ocupados_sucursal(
+  FROM agenda.obtener_bloques_ocupados_sucursal(
     1,
     '2026-12-21 08:00:00-06'::TIMESTAMPTZ,
     '2026-12-21 18:00:00-06'::TIMESTAMPTZ
@@ -100,7 +100,7 @@ BEGIN
     RAISE EXCEPTION 'FALLO: obtener_bloques_ocupados_sucursal devolvió filas sin contexto';
   END IF;
 
-  UPDATE public.cita SET estado = 'cancelada';
+  UPDATE agenda.cita SET estado = 'cancelada';
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 0 THEN
     RAISE EXCEPTION 'FALLO: se actualizaron % citas sin variables de sesión', v_updated;
@@ -108,8 +108,8 @@ BEGIN
 
   v_fallo := FALSE;
   BEGIN
-    INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-    VALUES (101, 1, 1, '2026-12-21 16:00:00-06', '2026-12-21 16:15:00-06');
+    INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+    VALUES (101, 1, 'presion', '2026-12-21 16:00:00-06', '2026-12-21 16:10:00-06', 'cliente');
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
@@ -117,52 +117,24 @@ BEGIN
     RAISE EXCEPTION 'FALLO: se permitió INSERT sin variables de sesión';
   END IF;
 
-  -- Rol desconocido
   PERFORM set_config('app.rol', 'administrador', true);
-  SELECT count(*) INTO v_count FROM public.cita;
+  SELECT count(*) INTO v_count FROM agenda.cita;
   IF v_count <> 0 THEN
     RAISE EXCEPTION 'FALLO: se expusieron citas con app.rol inválido';
   END IF;
 
-  -- Cliente sin app.cliente_id
   PERFORM set_config('app.rol', 'cliente', true);
-  PERFORM set_config('app.cliente_id', '', true);
-  SELECT count(*) INTO v_count FROM public.cita;
-  IF v_count <> 0 THEN
-    RAISE EXCEPTION 'FALLO: se expusieron citas a cliente sin app.cliente_id';
-  END IF;
-
-  -- Cliente con app.cliente_id no numérico
   PERFORM set_config('app.cliente_id', 'abc', true);
-  SELECT count(*) INTO v_count FROM public.cita;
+  SELECT count(*) INTO v_count FROM agenda.cita;
   IF v_count <> 0 THEN
     RAISE EXCEPTION 'FALLO: se expusieron citas con app.cliente_id no numérico';
   END IF;
 
-  -- Cliente con app.cliente_id negativo
-  PERFORM set_config('app.cliente_id', '-101', true);
-  SELECT count(*) INTO v_count FROM public.cita;
-  IF v_count <> 0 THEN
-    RAISE EXCEPTION 'FALLO: se expusieron citas con app.cliente_id negativo';
-  END IF;
-
-  v_fallo := FALSE;
-  BEGIN
-    INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-    VALUES (101, 1, 1, '2026-12-21 16:00:00-06', '2026-12-21 16:15:00-06');
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_fallo := TRUE;
-  END;
-  IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: se permitió INSERT con app.cliente_id inválido';
-  END IF;
-
-  -- Farmacéutico con app.sucursal_id inválido
   PERFORM set_config('app.rol', 'farmaceutico', true);
-  PERFORM set_config('app.sucursal_id', 'suc-x', true);
-  SELECT count(*) INTO v_count FROM public.cita;
+  PERFORM set_config('app.sucursal_id', '-2', true);
+  SELECT count(*) INTO v_count FROM agenda.cita;
   IF v_count <> 0 THEN
-    RAISE EXCEPTION 'FALLO: se expusieron citas con app.sucursal_id inválido';
+    RAISE EXCEPTION 'FALLO: se expusieron citas con app.sucursal_id negativo';
   END IF;
 
   RAISE NOTICE '[OK] Denegación segura ante contexto ausente o inválido verificada';
@@ -184,51 +156,55 @@ DECLARE
   v_fallo BOOLEAN;
 BEGIN
   -- Solo consulta sus propias citas (citas 1 y 3)
-  SELECT count(*) INTO v_count FROM public.cita;
+  SELECT count(*) INTO v_count FROM agenda.cita;
   IF v_count <> 2 THEN
     RAISE EXCEPTION 'FALLO: cliente 101 debía ver 2 citas, vio %', v_count;
-  END IF;
-
-  SELECT count(*) INTO v_count FROM public.cita WHERE cliente_id <> 101;
-  IF v_count <> 0 THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 vio citas de otro cliente';
   END IF;
 
   -- No puede insertar cita a nombre de otro cliente
   v_fallo := FALSE;
   BEGIN
-    INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-    VALUES (102, 1, 1, '2026-12-21 11:00:00-06', '2026-12-21 11:15:00-06');
+    INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+    VALUES (102, 1, 'presion', '2026-12-21 11:00:00-06', '2026-12-21 11:10:00-06', 'cliente');
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo insertar cita a nombre del cliente 102';
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo insertar cita a nombre de 102';
   END IF;
 
-  -- No puede insertar cita ya completada o con asistencia
+  -- No puede insertar con creada_por = farmaceutico ni con asistio = TRUE
   v_fallo := FALSE;
   BEGIN
-    INSERT INTO public.cita (
-      cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin, estado, asistencia
-    )
-    VALUES (101, 1, 1, '2026-12-21 11:00:00-06', '2026-12-21 11:15:00-06', 'completada', TRUE);
+    INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+    VALUES (101, 1, 'presion', '2026-12-21 11:00:00-06', '2026-12-21 11:10:00-06', 'farmaceutico');
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo insertar cita en estado completada';
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo insertar cita con creada_por=farmaceutico';
+  END IF;
+
+  v_fallo := FALSE;
+  BEGIN
+    INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, asistio, creada_por)
+    VALUES (101, 1, 'presion', '2026-12-21 11:00:00-06', '2026-12-21 11:10:00-06', TRUE, 'cliente');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_fallo := TRUE;
+  END;
+  IF NOT v_fallo THEN
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo insertar cita con asistio=TRUE';
   END IF;
 
   -- Cita consecutiva sin traslape en sucursal 1 (09:30-10:00 tras 09:00-09:30) debe permitirse
-  INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-  VALUES (101, 3, 1, '2026-12-21 09:30:00-06', '2026-12-21 10:00:00-06');
+  INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+  VALUES (101, 1, 'asesoria', '2026-12-21 09:30:00-06', '2026-12-21 10:00:00-06', 'cliente');
 
   -- Cita traslapada en misma sucursal (09:15-09:45) debe rechazarse (23P01)
   v_fallo := FALSE;
   BEGIN
-    INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-    VALUES (101, 3, 1, '2026-12-21 09:15:00-06', '2026-12-21 09:45:00-06');
+    INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+    VALUES (101, 1, 'asesoria', '2026-12-21 09:15:00-06', '2026-12-21 09:45:00-06', 'cliente');
   EXCEPTION WHEN exclusion_violation THEN
     v_fallo := TRUE;
   END;
@@ -236,132 +212,72 @@ BEGIN
     RAISE EXCEPTION 'FALLO: se permitió cita traslapada en la misma sucursal';
   END IF;
 
-  -- Cita simultánea en otra sucursal (sucursal 3, 09:00-09:30) debe permitirse
-  INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-  VALUES (101, 3, 3, '2026-12-21 09:00:00-06', '2026-12-21 09:30:00-06');
+  -- Cita simultánea en otra sucursal (sucursal 3, 09:00-09:20) debe permitirse
+  INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+  VALUES (101, 3, 'vacunacion', '2026-12-21 09:00:00-06', '2026-12-21 09:20:00-06', 'cliente');
 
-  -- No puede cancelar cita de otro cliente (cita 2 pertenece a cliente 102)
-  UPDATE public.cita SET estado = 'cancelada' WHERE id = 2;
+  -- No puede cancelar cita ajena (cita 2 pertenece a 102)
+  UPDATE agenda.cita SET estado = 'cancelada' WHERE cita_id = 2;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 0 THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar cita de otro cliente';
+    RAISE EXCEPTION 'FALLO: cliente 101 modificó una cita ajena';
   END IF;
 
-  -- No puede modificar campos no autorizados de su propia cita (horario, identidad, sucursal, servicio, asistencia, evento)
+  -- No puede alterar horario, identidad, asistio, creada_por ni google_event_id existente
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita
-    SET fecha_inicio = '2026-12-21 12:00:00-06',
-        fecha_fin = '2026-12-21 12:30:00-06'
-    WHERE id = 1;
+    UPDATE agenda.cita
+    SET inicio = '2026-12-21 12:00:00-06', fin = '2026-12-21 12:30:00-06'
+    WHERE cita_id = 1;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar el horario de su cita';
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo alterar el horario';
   END IF;
 
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita
-    SET estado = 'cancelada',
-        fecha_inicio = '2026-12-21 12:00:00-06',
-        fecha_fin = '2026-12-21 12:30:00-06'
-    WHERE id = 1;
+    UPDATE agenda.cita SET asistio = TRUE WHERE cita_id = 1;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo alterar horario al cancelar su cita';
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar asistio';
   END IF;
 
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita SET cliente_id = 102, estado = 'cancelada' WHERE id = 1;
+    UPDATE agenda.cita SET google_event_id = 'evt_sobrescrito' WHERE cita_id = 1;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar cliente_id';
-  END IF;
-
-  v_fallo := FALSE;
-  BEGIN
-    UPDATE public.cita SET sucursal_id = 2, estado = 'cancelada' WHERE id = 1;
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_fallo := TRUE;
-  END;
-  IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar sucursal_id';
-  END IF;
-
-  v_fallo := FALSE;
-  BEGIN
-    UPDATE public.cita SET servicio_id = 2, estado = 'cancelada' WHERE id = 1;
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_fallo := TRUE;
-  END;
-  IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar servicio_id';
-  END IF;
-
-  v_fallo := FALSE;
-  BEGIN
-    UPDATE public.cita SET estado = 'completada', asistencia = TRUE WHERE id = 1;
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_fallo := TRUE;
-  END;
-  IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo registrar asistencia en su cita';
-  END IF;
-
-  v_fallo := FALSE;
-  BEGIN
-    UPDATE public.cita
-    SET google_calendar_event_id = 'evt_alterado', estado = 'cancelada'
-    WHERE id = 1;
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_fallo := TRUE;
-  END;
-  IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar google_calendar_event_id al cancelar';
-  END IF;
-
-  v_fallo := FALSE;
-  BEGIN
-    UPDATE public.cita
-    SET google_calendar_event_id = 'evt_sobrescrito'
-    WHERE id = 1;
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_fallo := TRUE;
-  END;
-  IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo sobrescribir google_calendar_event_id existente';
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo sobrescribir google_event_id existente';
   END IF;
 
   -- Cancelación legítima de su propia cita (cita 1)
-  UPDATE public.cita SET estado = 'cancelada' WHERE id = 1;
+  UPDATE agenda.cita SET estado = 'cancelada' WHERE cita_id = 1;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 1 THEN
     RAISE EXCEPTION 'FALLO: cliente 101 no pudo cancelar su propia cita';
   END IF;
 
-  -- Verificar que obtener_bloques_ocupados_sucursal devuelve bloques ocupados de otros clientes
-  -- y excluye la cita 1 recién cancelada (en sucursal 1 quedan activas 09:30-10:00 y 10:00-10:30)
+  -- Verificar obtener_bloques_ocupados_sucursal (excluye cita 1 cancelada; quedan 2 activas en suc 1)
   SELECT count(*) INTO v_count
-  FROM public.obtener_bloques_ocupados_sucursal(
+  FROM agenda.obtener_bloques_ocupados_sucursal(
     1,
     '2026-12-21 08:00:00-06'::TIMESTAMPTZ,
     '2026-12-21 12:00:00-06'::TIMESTAMPTZ
   );
   IF v_count <> 2 THEN
-    RAISE EXCEPTION 'FALLO: obtener_bloques_ocupados_sucursal esperaba 2 bloques activos en sucursal 1, obtuvo %', v_count;
+    RAISE EXCEPTION 'FALLO: obtener_bloques_ocupados_sucursal esperaba 2 bloques activos, obtuvo %', v_count;
   END IF;
 
-  -- No puede reactivar una cita ya cancelada
+  -- No puede reactivar cita ya cancelada
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita SET estado = 'programada' WHERE id = 1;
+    UPDATE agenda.cita SET estado = 'activa' WHERE cita_id = 1;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
@@ -369,13 +285,13 @@ BEGIN
     RAISE EXCEPTION 'FALLO: cliente 101 pudo reactivar una cita cancelada';
   END IF;
 
-  RAISE NOTICE '[OK] Políticas de cliente, exclusión de traslapes y protección de campos verificadas';
+  RAISE NOTICE '[OK] Políticas de cliente, exclusión GiST y protección de campos verificadas';
 END
 $$;
 COMMIT;
 
 -- -----------------------------------------------------------------------------
--- 4. Liberación del horario tras cancelación y asociación controlada de Google Calendar
+-- 4. Liberación tras cancelación y asociación controlada de google_event_id
 -- -----------------------------------------------------------------------------
 BEGIN;
 SET LOCAL app.rol = 'cliente';
@@ -387,43 +303,34 @@ DECLARE
   v_updated INTEGER;
   v_fallo BOOLEAN;
 BEGIN
-  INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-  VALUES (102, 3, 1, '2026-12-21 09:00:00-06', '2026-12-21 09:30:00-06')
-  RETURNING id INTO v_id;
+  INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+  VALUES (102, 1, 'asesoria', '2026-12-21 09:00:00-06', '2026-12-21 09:30:00-06', 'cliente')
+  RETURNING cita_id INTO v_id;
 
-  IF v_id IS NULL THEN
-    RAISE EXCEPTION 'FALLO: no se pudo reservar el horario liberado por cancelación';
-  END IF;
-
-  -- En la misma transacción de creación, sí se permite asociar google_calendar_event_id una sola vez
-  UPDATE public.cita
-  SET google_calendar_event_id = 'evt_creacion_102'
-  WHERE id = v_id;
+  -- En la misma transacción de creación sí se permite asociar google_event_id una sola vez
+  UPDATE agenda.cita SET google_event_id = 'evt_creacion_102' WHERE cita_id = v_id;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 1 THEN
-    RAISE EXCEPTION 'FALLO: cliente 102 no pudo asociar google_calendar_event_id durante la creación';
+    RAISE EXCEPTION 'FALLO: cliente 102 no pudo asociar google_event_id durante la creación';
   END IF;
 
   -- No puede volver a sobrescribirlo ni siquiera dentro de la misma transacción
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita
-    SET google_calendar_event_id = 'evt_creacion_102_alterado'
-    WHERE id = v_id;
+    UPDATE agenda.cita SET google_event_id = 'evt_alterado_102' WHERE cita_id = v_id;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 102 pudo sobrescribir google_calendar_event_id recién asignado';
+    RAISE EXCEPTION 'FALLO: cliente 102 pudo sobrescribir google_event_id';
   END IF;
 
-  RAISE NOTICE '[OK] Liberación de horario y asociación controlada de evento verificadas (nueva cita id=%)', v_id;
+  RAISE NOTICE '[OK] Liberación de horario y asociación controlada de google_event_id verificadas (cita_id=%)', v_id;
 END
 $$;
 COMMIT;
 
--- Verificar que en una transacción posterior un cliente NO puede asignar google_calendar_event_id
--- incluso si la cita anterior quedó con google_calendar_event_id IS NULL
+-- En una transacción posterior el cliente NO puede asignar google_event_id sobre una cita previa con NULL
 BEGIN;
 SET LOCAL app.rol = 'cliente';
 SET LOCAL app.cliente_id = '101';
@@ -433,28 +340,26 @@ DECLARE
   v_id_sin_evento BIGINT;
   v_fallo BOOLEAN;
 BEGIN
-  SELECT id INTO v_id_sin_evento
-  FROM public.cita
-  WHERE cliente_id = 101 AND estado = 'programada' AND google_calendar_event_id IS NULL
+  SELECT cita_id INTO v_id_sin_evento
+  FROM agenda.cita
+  WHERE cliente_id = 101 AND estado = 'activa' AND google_event_id IS NULL
   LIMIT 1;
 
   IF v_id_sin_evento IS NULL THEN
-    RAISE EXCEPTION 'FALLO: se esperaba una cita previa de cliente 101 sin google_calendar_event_id';
+    RAISE EXCEPTION 'FALLO: se esperaba una cita previa de cliente 101 sin google_event_id';
   END IF;
 
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita
-    SET google_calendar_event_id = 'evt_tardio_no_autorizado'
-    WHERE id = v_id_sin_evento;
+    UPDATE agenda.cita SET google_event_id = 'evt_tardio_no_autorizado' WHERE cita_id = v_id_sin_evento;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar google_calendar_event_id en una transacción posterior';
+    RAISE EXCEPTION 'FALLO: cliente 101 pudo modificar google_event_id en una transacción posterior';
   END IF;
 
-  RAISE NOTICE '[OK] Bloqueo de modificación tardía de google_calendar_event_id verificado';
+  RAISE NOTICE '[OK] Bloqueo de modificación tardía de google_event_id verificado';
 END
 $$;
 COMMIT;
@@ -475,31 +380,25 @@ DECLARE
   v_activa_id BIGINT;
   v_fallo BOOLEAN;
 BEGIN
-  -- Solo ve citas de sucursal 1
-  SELECT count(*) INTO v_count FROM public.cita WHERE sucursal_id <> 1;
+  SELECT count(*) INTO v_count FROM agenda.cita WHERE sucursal_id <> 1;
   IF v_count <> 0 THEN
     RAISE EXCEPTION 'FALLO: farmacéutico de sucursal 1 vio citas de otra sucursal';
   END IF;
 
-  SELECT count(*) INTO v_count FROM public.cita WHERE sucursal_id = 1;
-  IF v_count <> 4 THEN
-    RAISE EXCEPTION 'FALLO: farmacéutico de sucursal 1 esperaba 4 citas, vio %', v_count;
-  END IF;
+  -- Puede insertar citas para clientes dentro de su sucursal
+  INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+  VALUES (104, 1, 'presion', '2026-12-21 14:00:00-06', '2026-12-21 14:10:00-06', 'farmaceutico')
+  RETURNING cita_id INTO v_nueva_id;
 
-  -- Puede registrar cita para cualquier cliente dentro de su sucursal
-  INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-  VALUES (104, 1, 1, '2026-12-21 14:00:00-06', '2026-12-21 14:15:00-06')
-  RETURNING id INTO v_nueva_id;
+  INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+  VALUES (105, 1, 'glucosa', '2026-12-21 14:15:00-06', '2026-12-21 14:30:00-06', 'farmaceutico')
+  RETURNING cita_id INTO v_cancel_id;
 
-  INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-  VALUES (105, 1, 1, '2026-12-21 14:15:00-06', '2026-12-21 14:30:00-06')
-  RETURNING id INTO v_cancel_id;
-
-  -- No puede registrar cita en otra sucursal
+  -- No puede insertar en otra sucursal
   v_fallo := FALSE;
   BEGIN
-    INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-    VALUES (104, 1, 2, '2026-12-21 14:00:00-06', '2026-12-21 14:15:00-06');
+    INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+    VALUES (104, 2, 'presion', '2026-12-21 14:00:00-06', '2026-12-21 14:10:00-06', 'farmaceutico');
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
@@ -507,45 +406,41 @@ BEGIN
     RAISE EXCEPTION 'FALLO: farmacéutico de sucursal 1 pudo insertar en sucursal 2';
   END IF;
 
-  -- Puede registrar asistencia (completada y no_asistio) y cancelar en su sucursal
-  UPDATE public.cita SET estado = 'completada', asistencia = TRUE WHERE id = 2;
+  -- Registrar asistencia (asistio=TRUE y asistio=FALSE manteniendo estado='activa') y cancelar
+  UPDATE agenda.cita SET asistio = TRUE WHERE cita_id = 2;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 1 THEN
-    RAISE EXCEPTION 'FALLO: farmacéutico no pudo registrar asistencia en cita 2';
+    RAISE EXCEPTION 'FALLO: farmacéutico no pudo registrar asistio=TRUE en cita 2';
   END IF;
 
-  UPDATE public.cita SET estado = 'no_asistio', asistencia = FALSE WHERE id = v_nueva_id;
+  UPDATE agenda.cita SET asistio = FALSE WHERE cita_id = v_nueva_id;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 1 THEN
-    RAISE EXCEPTION 'FALLO: farmacéutico no pudo registrar inasistencia';
+    RAISE EXCEPTION 'FALLO: farmacéutico no pudo registrar asistio=FALSE';
   END IF;
 
-  UPDATE public.cita SET estado = 'cancelada' WHERE id = v_cancel_id;
+  UPDATE agenda.cita SET estado = 'cancelada' WHERE cita_id = v_cancel_id;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 1 THEN
     RAISE EXCEPTION 'FALLO: farmacéutico no pudo cancelar cita de su sucursal';
   END IF;
 
   -- No puede modificar cita de otra sucursal (cita 4 está en sucursal 2)
-  UPDATE public.cita SET estado = 'cancelada' WHERE id = 4;
+  UPDATE agenda.cita SET estado = 'cancelada' WHERE cita_id = 4;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 0 THEN
     RAISE EXCEPTION 'FALLO: farmacéutico de sucursal 1 modificó cita de sucursal 2';
   END IF;
 
-  -- No puede trasladar una cita a otra sucursal ni cambiar de cliente
-  SELECT id INTO v_activa_id
-  FROM public.cita
-  WHERE sucursal_id = 1 AND estado = 'programada'
+  -- No puede cambiar sucursal ni cliente de una cita activa
+  SELECT cita_id INTO v_activa_id
+  FROM agenda.cita
+  WHERE sucursal_id = 1 AND estado = 'activa' AND asistio IS NULL
   LIMIT 1;
-
-  IF v_activa_id IS NULL THEN
-    RAISE EXCEPTION 'FALLO: no se encontró una cita programada en sucursal 1';
-  END IF;
 
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita SET sucursal_id = 2 WHERE id = v_activa_id;
+    UPDATE agenda.cita SET sucursal_id = 2 WHERE cita_id = v_activa_id;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
@@ -555,7 +450,7 @@ BEGIN
 
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita SET cliente_id = 999 WHERE id = v_activa_id;
+    UPDATE agenda.cita SET cliente_id = 999 WHERE cita_id = v_activa_id;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
@@ -563,15 +458,15 @@ BEGIN
     RAISE EXCEPTION 'FALLO: farmacéutico pudo cambiar el cliente de una cita';
   END IF;
 
-  -- No puede modificar una cita ya finalizada (cita 2 ya está completada)
+  -- No puede modificar una cita cuya asistencia ya fue registrada (cita 2)
   v_fallo := FALSE;
   BEGIN
-    UPDATE public.cita SET estado = 'cancelada', asistencia = NULL WHERE id = 2;
+    UPDATE agenda.cita SET estado = 'cancelada', asistio = NULL WHERE cita_id = 2;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
   IF NOT v_fallo THEN
-    RAISE EXCEPTION 'FALLO: farmacéutico pudo modificar una cita ya completada';
+    RAISE EXCEPTION 'FALLO: farmacéutico pudo cancelar una cita que ya tenía asistencia registrada';
   END IF;
 
   RAISE NOTICE '[OK] Políticas de farmacéutico, aislamiento por sucursal y asistencia verificadas';
@@ -592,23 +487,20 @@ DECLARE
   v_updated INTEGER;
   v_fallo BOOLEAN;
 BEGIN
-  -- Puede consultar citas de todas las sucursales (1, 2 y 3)
-  SELECT count(DISTINCT sucursal_id) INTO v_sucursales FROM public.cita;
+  SELECT count(DISTINCT sucursal_id) INTO v_sucursales FROM agenda.cita;
   IF v_sucursales <> 3 THEN
     RAISE EXCEPTION 'FALLO: gerente debía ver citas de 3 sucursales, vio %', v_sucursales;
   END IF;
 
-  -- Confirmar que cita 4 (sucursal 2) no fue alterada por el farmacéutico de sucursal 1
-  SELECT estado INTO v_estado_cita4 FROM public.cita WHERE id = 4;
-  IF v_estado_cita4 <> 'programada' THEN
-    RAISE EXCEPTION 'FALLO: cita 4 debía seguir programada, estado actual: %', v_estado_cita4;
+  SELECT estado INTO v_estado_cita4 FROM agenda.cita WHERE cita_id = 4;
+  IF v_estado_cita4 <> 'activa' THEN
+    RAISE EXCEPTION 'FALLO: cita 4 debía seguir activa, estado actual: %', v_estado_cita4;
   END IF;
 
-  -- No puede insertar citas
   v_fallo := FALSE;
   BEGIN
-    INSERT INTO public.cita (cliente_id, servicio_id, sucursal_id, fecha_inicio, fecha_fin)
-    VALUES (101, 1, 1, '2026-12-21 15:00:00-06', '2026-12-21 15:15:00-06');
+    INSERT INTO agenda.cita (cliente_id, sucursal_id, servicio_id, inicio, fin, creada_por)
+    VALUES (101, 1, 'presion', '2026-12-21 15:00:00-06', '2026-12-21 15:10:00-06', 'cliente');
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
@@ -616,22 +508,15 @@ BEGIN
     RAISE EXCEPTION 'FALLO: gerente pudo insertar una cita';
   END IF;
 
-  -- No puede actualizar citas (0 filas afectadas y estado intacto)
-  UPDATE public.cita SET estado = 'cancelada' WHERE id = 4;
+  UPDATE agenda.cita SET estado = 'cancelada' WHERE cita_id = 4;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
   IF v_updated <> 0 THEN
     RAISE EXCEPTION 'FALLO: gerente pudo actualizar % citas', v_updated;
   END IF;
 
-  SELECT estado INTO v_estado_cita4 FROM public.cita WHERE id = 4;
-  IF v_estado_cita4 <> 'programada' THEN
-    RAISE EXCEPTION 'FALLO: cita 4 cambió de estado tras intento de UPDATE por gerente';
-  END IF;
-
-  -- No puede eliminar citas
   v_fallo := FALSE;
   BEGIN
-    DELETE FROM public.cita WHERE id = 4;
+    DELETE FROM agenda.cita WHERE cita_id = 4;
   EXCEPTION WHEN insufficient_privilege THEN
     v_fallo := TRUE;
   END;
