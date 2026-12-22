@@ -42,7 +42,11 @@ def _combinar_descartados(
             if not df.empty:
                 acumulado.setdefault(nombre, []).append(df)
     return {
-        nombre: pd.concat(partes, ignore_index=True)
+        nombre: (
+            partes[0].reset_index(drop=True)
+            if len(partes) == 1
+            else pd.concat([p.astype(object) for p in partes], ignore_index=True)
+        )
         for nombre, partes in acumulado.items()
     }
 

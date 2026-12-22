@@ -37,6 +37,7 @@ def test_imputa_valores_recuperables_y_conserva_nulos_permitidos(tablas_limpias_
     assert limpias["producto"].loc[0, "precio_venta"] == 25.00
     assert limpias["producto"].loc[0, "costo"] > 0
     assert bool(limpias["producto"].loc[0, "requiere_receta"]) is False
+    assert limpias["producto"]["requiere_receta"].dtype == bool
     assert limpias["detalle_venta"].loc[0, "descuento"] == 0.0
     assert limpias["detalle_venta"].loc[1, "precio_unitario"] == 18.0
     assert limpias["venta"].loc[0, "total"] == 50.0

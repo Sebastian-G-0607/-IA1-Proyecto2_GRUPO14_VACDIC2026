@@ -586,6 +586,10 @@ def tratar_nulos_tablas(
                 resumen.filas_descartadas += n
 
         df = convertir_enteros_nullable(df, nombre)
+        if definicion is not None and not df.empty:
+            for col_bool in definicion.columnas_booleanas:
+                if col_bool in df.columns and df[col_bool].notna().all():
+                    df[col_bool] = df[col_bool].astype(bool)
         resumen.nulos_permitidos_conservados = int(df.isna().sum().sum())
         trabajo[nombre] = df.reset_index(drop=True)
         if lista_desc:

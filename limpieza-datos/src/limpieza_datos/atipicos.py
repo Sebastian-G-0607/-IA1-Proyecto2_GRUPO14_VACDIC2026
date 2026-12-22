@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Mapping
 
@@ -100,7 +101,7 @@ def _gestionar_atipicos(
     cant = int(mascara.sum())
     _registrar(resumen, columna, cant, regla)
     nuevos = reemplazo.loc[mascara] if isinstance(reemplazo, pd.Series) else reemplazo
-    df.loc[mascara, columna] = np.round(nuevos) if entero else nuevos
+    df.loc[mascara, columna] = np.floor(nuevos) if entero else nuevos
     resumen.atipicos_acotados_o_corregidos += cant
     return df
 
@@ -127,7 +128,7 @@ def _gestionar_extremos_por_grupo(
         ext = vals > limite
         if ext.any():
             mask_total.loc[grupo.index[ext]] = True
-            topes.loc[grupo.index[ext]] = round(limite)
+            topes.loc[grupo.index[ext]] = math.floor(limite)
     return _gestionar_atipicos(
         df, columna_valor, mask_total, topes, regla, cfg, resumen, descartados, entero=True
     )
@@ -207,7 +208,7 @@ def _tratar_detalle_venta(
         lim_stat = _calcular_limite_superior_robusto(cant, cfg, piso_minimo=30.0)
         lim_sup = min(float(cfg.max_cantidad_venta), lim_stat) if lim_stat is not None else float(cfg.max_cantidad_venta)
         df = _gestionar_atipicos(
-            df, "cantidad", cant > lim_sup, int(round(lim_sup)), "cantidad_venta_atipica", cfg, resumen, descartados, entero=True
+            df, "cantidad", cant > lim_sup, int(math.floor(lim_sup)), "cantidad_venta_atipica", cfg, resumen, descartados, entero=True
         )
 
     if "precio_unitario" in df.columns:
@@ -259,7 +260,7 @@ def _tratar_abastecimiento(
         limite = _calcular_limite_superior_robusto(ped, cfg, piso_minimo=500.0)
         if limite is not None:
             df = _gestionar_atipicos(
-                df, "cantidad_pedida", ped > limite, int(round(limite)), "cantidad_pedida_atipica", cfg, resumen, descartados, entero=True
+                df, "cantidad_pedida", ped > limite, int(math.floor(limite)), "cantidad_pedida_atipica", cfg, resumen, descartados, entero=True
             )
 
     if "cantidad_entregada" in df.columns:

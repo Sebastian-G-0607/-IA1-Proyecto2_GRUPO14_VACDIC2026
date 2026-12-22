@@ -163,3 +163,29 @@ def test_preserva_compras_legitimas_de_mayor_volumen_y_picos_validos(tablas_limp
 
     assert int(limpias["detalle_venta"].loc[limpias["detalle_venta"]["detalle_id"] == 16, "cantidad"].iloc[0]) == 15
     assert resumenes["detalle_venta"].atipicos_gestionados_total == 0
+
+
+def test_acote_entero_con_limite_fraccionario_es_estrictamente_idempotente(tablas_limpias_base):
+    tablas = {k: v.copy() for k, v in tablas_limpias_base.items()}
+    # Serie con limite estadistico fraccionario (p. ej. Q3 + 3*IQR con decimales >= 0.5)
+    valores = [10, 12, 15, 18, 22, 25, 30, 35, 42, 48, 55, 62, 70, 85, 50000]
+    tablas["inventario"] = pd.DataFrame(
+        [
+            {
+                "inventario_id": i + 1,
+                "producto_id": 1,
+                "sucursal_id": 1,
+                "fecha": f"2025-01-{(i % 28) + 1:02d}",
+                "existencias": val,
+            }
+            for i, val in enumerate(valores)
+        ]
+    )
+
+    primera, res1, _ = detectar_y_tratar_atipicos(tablas)
+    assert res1["inventario"].atipicos_acotados_o_corregidos == 1
+
+    segunda, res2, _ = detectar_y_tratar_atipicos(primera)
+    assert res2["inventario"].atipicos_detectados_total == 0
+    assert res2["inventario"].atipicos_gestionados_total == 0
+    assert list(primera["inventario"]["existencias"]) == list(segunda["inventario"]["existencias"])
