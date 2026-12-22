@@ -13,6 +13,7 @@ import pandas as pd
 from limpieza_datos.cargadores import copiar_tablas
 from limpieza_datos.configuracion import ConfiguracionLimpieza
 from limpieza_datos.esquema import DEFINICION_TABLAS, ORDEN_TOPOLOGICO_TABLAS
+from limpieza_datos.fechas import parsear_valor_fecha
 
 _SENTINELAS_NULO = frozenset(
     {"", "null", "none", "nan", "na", "n/a", "n.a.", r"\n", "-", "--", "sin dato"}
@@ -122,6 +123,14 @@ def coercer_serie_numerica(serie: pd.Series) -> pd.Series:
         return texto
 
     return pd.to_numeric(serie.map(_limpiar_num), errors="coerce")
+
+
+def _parsear_serie_fechas_aux(serie: pd.Series, solo_fecha: bool = False) -> pd.Series:
+    return pd.Series(
+        [parsear_valor_fecha(v, solo_fecha=solo_fecha)[0] for v in serie],
+        index=serie.index,
+        dtype="datetime64[ns]",
+    )
 
 
 def _moda_valida(serie: pd.Series, permitidos: tuple[str, ...] | None = None, respaldo: str = "") -> str:
@@ -258,7 +267,7 @@ def _tratar_sucursal(
             if tabla_ref in tablas and {"sucursal_id", col_fecha}.issubset(tablas[tabla_ref].columns):
                 ref_df = tablas[tabla_ref][["sucursal_id", col_fecha]].dropna()
                 if not ref_df.empty:
-                    fechas_parseadas = pd.to_datetime(ref_df[col_fecha], errors="coerce")
+                    fechas_parseadas = _parsear_serie_fechas_aux(ref_df[col_fecha], solo_fecha=False)
                     ref_df = ref_df.assign(_f=fechas_parseadas).dropna(subset=["_f"])
                     for suc_id, min_f in ref_df.groupby("sucursal_id")["_f"].min().items():
                         if suc_id not in fechas_min or min_f < fechas_min[suc_id]:
@@ -445,11 +454,11 @@ def _tratar_cliente(
             if not v_ref.empty:
                 v_ref = v_ref.assign(
                     _cid=coercer_serie_numerica(v_ref["cliente_id"]),
-                    _f=pd.to_datetime(v_ref["fecha"], errors="coerce"),
+                    _f=_parsear_serie_fechas_aux(v_ref["fecha"], solo_fecha=False),
                 ).dropna(subset=["_cid", "_f"])
                 primera_venta = v_ref.groupby("_cid")["_f"].min().to_dict()
 
-        fechas_reg_validas = pd.to_datetime(df["fecha_registro"], errors="coerce").dropna()
+        fechas_reg_validas = _parsear_serie_fechas_aux(df["fecha_registro"], solo_fecha=True).dropna()
         mediana_reg = (
             pd.Timestamp(fechas_reg_validas.median()) if not fechas_reg_validas.empty else None
         )
@@ -462,8 +471,8 @@ def _tratar_cliente(
                 if "fecha_nacimiento" in df.columns and not _es_nulo_escalar(
                     df.at[idx, "fecha_nacimiento"]
                 ):
-                    nac = pd.to_datetime(df.at[idx, "fecha_nacimiento"], errors="coerce")
-                    if not pd.isna(nac) and candidata < nac:
+                    nac, _, _ = parsear_valor_fecha(df.at[idx, "fecha_nacimiento"], solo_fecha=True)
+                    if nac is not None and candidata < nac:
                         candidata = nac
                 df.at[idx, "fecha_registro"] = candidata.strftime("%Y-%m-%d")
                 imputadas += 1
@@ -500,7 +509,7 @@ def _tratar_inventario(
         nulos_antes = int(df["existencias"].isna().sum())
         if {"producto_id", "sucursal_id", "fecha"}.issubset(df.columns):
             df = df.copy()
-            df["_fecha_ord"] = pd.to_datetime(df["fecha"], errors="coerce")
+            df["_fecha_ord"] = _parsear_serie_fechas_aux(df["fecha"], solo_fecha=True)
             df = df.sort_values(["producto_id", "sucursal_id", "_fecha_ord"], kind="mergesort")
             df["existencias"] = df.groupby(["producto_id", "sucursal_id"])["existencias"].transform(
                 lambda s: s.interpolate(method="linear").ffill().bfill()
@@ -791,7 +800,7 @@ def _tratar_reporte_epidemiologico(
         nulos_antes = int(df["casos_ira"].isna().sum())
         if {"region", "semana_inicio"}.issubset(df.columns):
             df = df.copy()
-            df["_sem_ord"] = pd.to_datetime(df["semana_inicio"], errors="coerce")
+            df["_sem_ord"] = _parsear_serie_fechas_aux(df["semana_inicio"], solo_fecha=True)
             df = df.sort_values(["region", "_sem_ord"], kind="mergesort")
             df["casos_ira"] = df.groupby("region")["casos_ira"].transform(
                 lambda s: s.interpolate(method="linear").ffill().bfill()
