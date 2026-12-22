@@ -1,0 +1,302 @@
+{
+  "modelo_seleccionado": "bosque_aleatorio",
+  "umbral_elegido": 0.5,
+  "umbral_optimo_economico": 0.5,
+  "fecha_corte_test": "2026-09-30",
+  "features": [
+    "recencia_dias",
+    "frecuencia_total",
+    "monto_total",
+    "monto_promedio",
+    "compras_ultimos_90d",
+    "compras_90d_previos",
+    "tendencia_90d",
+    "categorias_distintas",
+    "proporcion_promocion",
+    "sucursales_distintas",
+    "afiliado_lealtad",
+    "antiguedad_dias"
+  ],
+  "tamanos": {
+    "train": 360,
+    "test": 120,
+    "tasa_abandono_train": 0.2389,
+    "tasa_abandono_test": 0.35
+  },
+  "comparacion_modelos": [
+    {
+      "nombre": "linea_base_45d",
+      "precision": 0.9487,
+      "recall": 0.881,
+      "f1": 0.9136,
+      "roc_auc": 0.9536,
+      "matriz_confusion": [
+        [
+          76,
+          2
+        ],
+        [
+          5,
+          37
+        ]
+      ]
+    },
+    {
+      "nombre": "regresion_logistica",
+      "precision": 0.9268,
+      "recall": 0.9048,
+      "f1": 0.9157,
+      "roc_auc": 0.9585,
+      "matriz_confusion": [
+        [
+          75,
+          3
+        ],
+        [
+          4,
+          38
+        ]
+      ]
+    },
+    {
+      "nombre": "arbol_decision",
+      "precision": 0.9268,
+      "recall": 0.9048,
+      "f1": 0.9157,
+      "roc_auc": 0.9434,
+      "matriz_confusion": [
+        [
+          75,
+          3
+        ],
+        [
+          4,
+          38
+        ]
+      ]
+    },
+    {
+      "nombre": "bosque_aleatorio",
+      "precision": 0.9268,
+      "recall": 0.9048,
+      "f1": 0.9157,
+      "roc_auc": 0.9399,
+      "matriz_confusion": [
+        [
+          75,
+          3
+        ],
+        [
+          4,
+          38
+        ]
+      ]
+    }
+  ],
+  "tabla_umbrales": [
+    {
+      "umbral": 0.1,
+      "precision": 0.4819,
+      "recall": 0.9524,
+      "f1": 0.64,
+      "clientes_contactados": 83,
+      "falsos_negativos": 2,
+      "costo_total": 2375.0
+    },
+    {
+      "umbral": 0.15,
+      "precision": 0.5652,
+      "recall": 0.9286,
+      "f1": 0.7027,
+      "clientes_contactados": 69,
+      "falsos_negativos": 3,
+      "costo_total": 2175.0
+    },
+    {
+      "umbral": 0.2,
+      "precision": 0.6393,
+      "recall": 0.9286,
+      "f1": 0.7573,
+      "clientes_contactados": 61,
+      "falsos_negativos": 3,
+      "costo_total": 1975.0
+    },
+    {
+      "umbral": 0.25,
+      "precision": 0.78,
+      "recall": 0.9286,
+      "f1": 0.8478,
+      "clientes_contactados": 50,
+      "falsos_negativos": 3,
+      "costo_total": 1700.0
+    },
+    {
+      "umbral": 0.3,
+      "precision": 0.8261,
+      "recall": 0.9048,
+      "f1": 0.8636,
+      "clientes_contactados": 46,
+      "falsos_negativos": 4,
+      "costo_total": 1750.0
+    },
+    {
+      "umbral": 0.35,
+      "precision": 0.8636,
+      "recall": 0.9048,
+      "f1": 0.8837,
+      "clientes_contactados": 44,
+      "falsos_negativos": 4,
+      "costo_total": 1700.0
+    },
+    {
+      "umbral": 0.4,
+      "precision": 0.9048,
+      "recall": 0.9048,
+      "f1": 0.9048,
+      "clientes_contactados": 42,
+      "falsos_negativos": 4,
+      "costo_total": 1650.0
+    },
+    {
+      "umbral": 0.45,
+      "precision": 0.9048,
+      "recall": 0.9048,
+      "f1": 0.9048,
+      "clientes_contactados": 42,
+      "falsos_negativos": 4,
+      "costo_total": 1650.0
+    },
+    {
+      "umbral": 0.5,
+      "precision": 0.9268,
+      "recall": 0.9048,
+      "f1": 0.9157,
+      "clientes_contactados": 41,
+      "falsos_negativos": 4,
+      "costo_total": 1625.0
+    },
+    {
+      "umbral": 0.55,
+      "precision": 0.9268,
+      "recall": 0.9048,
+      "f1": 0.9157,
+      "clientes_contactados": 41,
+      "falsos_negativos": 4,
+      "costo_total": 1625.0
+    },
+    {
+      "umbral": 0.6,
+      "precision": 0.925,
+      "recall": 0.881,
+      "f1": 0.9024,
+      "clientes_contactados": 40,
+      "falsos_negativos": 5,
+      "costo_total": 1750.0
+    },
+    {
+      "umbral": 0.65,
+      "precision": 0.925,
+      "recall": 0.881,
+      "f1": 0.9024,
+      "clientes_contactados": 40,
+      "falsos_negativos": 5,
+      "costo_total": 1750.0
+    },
+    {
+      "umbral": 0.7,
+      "precision": 0.9474,
+      "recall": 0.8571,
+      "f1": 0.9,
+      "clientes_contactados": 38,
+      "falsos_negativos": 6,
+      "costo_total": 1850.0
+    },
+    {
+      "umbral": 0.75,
+      "precision": 0.9474,
+      "recall": 0.8571,
+      "f1": 0.9,
+      "clientes_contactados": 38,
+      "falsos_negativos": 6,
+      "costo_total": 1850.0
+    },
+    {
+      "umbral": 0.8,
+      "precision": 0.9459,
+      "recall": 0.8333,
+      "f1": 0.8861,
+      "clientes_contactados": 37,
+      "falsos_negativos": 7,
+      "costo_total": 1975.0
+    },
+    {
+      "umbral": 0.85,
+      "precision": 0.9444,
+      "recall": 0.8095,
+      "f1": 0.8718,
+      "clientes_contactados": 36,
+      "falsos_negativos": 8,
+      "costo_total": 2100.0
+    },
+    {
+      "umbral": 0.9,
+      "precision": 0.9429,
+      "recall": 0.7857,
+      "f1": 0.8571,
+      "clientes_contactados": 35,
+      "falsos_negativos": 9,
+      "costo_total": 2225.0
+    }
+  ],
+  "importancia_variables": [
+    {
+      "variable": "recencia_dias",
+      "importancia": 0.1509
+    },
+    {
+      "variable": "antiguedad_dias",
+      "importancia": 0.0011
+    },
+    {
+      "variable": "monto_promedio",
+      "importancia": 0.001
+    },
+    {
+      "variable": "compras_ultimos_90d",
+      "importancia": -0.0002
+    },
+    {
+      "variable": "afiliado_lealtad",
+      "importancia": -0.0002
+    },
+    {
+      "variable": "proporcion_promocion",
+      "importancia": -0.001
+    },
+    {
+      "variable": "frecuencia_total",
+      "importancia": -0.0012
+    },
+    {
+      "variable": "compras_90d_previos",
+      "importancia": -0.0016
+    },
+    {
+      "variable": "tendencia_90d",
+      "importancia": -0.0043
+    },
+    {
+      "variable": "categorias_distintas",
+      "importancia": -0.0046
+    },
+    {
+      "variable": "sucursales_distintas",
+      "importancia": -0.006
+    },
+    {
+      "variable": "monto_total",
+      "importancia": -0.0079
+    }
+  ],
+  "total_clientes_en_riesgo": 41
+}
