@@ -84,3 +84,22 @@ def test_reporte_comparativo_incluye_todas_las_metricas_y_exportaciones(
     }
     assert columnas_esperadas.issubset(set(df_rep.columns))
     assert len(df_rep) == len(tablas)
+
+
+def test_reporte_contabiliza_nulos_y_atipicos_negativos_en_misma_serie(tablas_limpias_base):
+    tablas = {k: v.copy() for k, v in tablas_limpias_base.items()}
+    tablas["inventario"] = pd.DataFrame(
+        [
+            {"inventario_id": 1, "producto_id": 1, "sucursal_id": 1, "fecha": "2025-01-06", "existencias": 50},
+            {"inventario_id": 2, "producto_id": 1, "sucursal_id": 1, "fecha": "2025-01-13", "existencias": None},
+            {"inventario_id": 3, "producto_id": 2, "sucursal_id": 2, "fecha": "2025-01-06", "existencias": -8},
+        ]
+    )
+
+    resultado = limpiar_datos(tablas)
+    rep_inv = resultado.reporte.por_tabla["inventario"]
+
+    assert rep_inv.nulos_imputados == 1
+    assert rep_inv.atipicos_detectados == 1
+    assert rep_inv.atipicos_gestionados == 1
+    assert list(resultado.tablas["inventario"]["existencias"]) == [50, 50, 0]

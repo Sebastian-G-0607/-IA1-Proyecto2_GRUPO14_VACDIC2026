@@ -370,19 +370,20 @@ def _imputar_serie_causal(
     """Imputa nulos en series temporales usando solo observaciones pasadas (.ffill())."""
     if columna_valor not in df.columns or not df[columna_valor].isna().any():
         return df
-    nulos_antes = int(df[columna_valor].isna().sum())
+    mascara_nulos_orig = df[columna_valor].isna()
+    nulos_antes = int(mascara_nulos_orig.sum())
     if set(columnas_grupo + [columna_fecha]).issubset(df.columns):
         df = df.copy()
         df["_f_ord"] = _parsear_fechas_aux(df[columna_fecha], solo_fecha=True)
         df = df.sort_values(columnas_grupo + ["_f_ord"], kind="mergesort")
+        mascara_nulos_ord = df[columna_valor].isna()
         df[columna_valor] = df.groupby(columnas_grupo)[columna_valor].ffill()
+        imputadas_mask = mascara_nulos_ord & df[columna_valor].notna()
+        if imputadas_mask.any():
+            df.loc[imputadas_mask, columna_valor] = df.loc[imputadas_mask, columna_valor].round()
         df = df.drop(columns=["_f_ord"])
     nulos_despues = int(df[columna_valor].isna().sum())
     _registrar_imputacion(resumen, columna_valor, nulos_antes - nulos_despues)
-    if df[columna_valor].notna().any():
-        df.loc[df[columna_valor].notna(), columna_valor] = (
-            df.loc[df[columna_valor].notna(), columna_valor].round().clip(lower=0)
-        )
     return df
 
 
