@@ -22,7 +22,7 @@ def test_imputa_valores_recuperables_y_conserva_nulos_permitidos(tablas_limpias_
     tablas["abastecimiento"].loc[0, "laboratorio_id"] = None
     tablas["abastecimiento"].loc[0, "estado"] = None
 
-    # Inventario con valor intermedio nulo para interpolacion
+    # Inventario con valor intermedio nulo: imputacion causal debe usar solo el pasado (40, no 60)
     tablas["inventario"] = pd.DataFrame(
         [
             {"inventario_id": 1, "producto_id": 1, "sucursal_id": 1, "fecha": "2025-01-06", "existencias": 40},
@@ -42,7 +42,7 @@ def test_imputa_valores_recuperables_y_conserva_nulos_permitidos(tablas_limpias_
     assert limpias["venta"].loc[0, "total"] == 50.0
     assert int(limpias["abastecimiento"].loc[0, "laboratorio_id"]) == 1
     assert limpias["abastecimiento"].loc[0, "estado"] == "entregado"
-    assert int(limpias["inventario"].loc[1, "existencias"]) == 50
+    assert int(limpias["inventario"].loc[1, "existencias"]) == 40
 
     # Nulos legitimamente permitidos deben conservarse sin descartarse
     assert pd.isna(limpias["venta"].loc[1, "cliente_id"])
@@ -132,3 +132,54 @@ def test_imputa_fecha_registro_desde_venta_con_formato_no_iso(tablas_limpias_bas
 
     assert limpias["cliente"].loc[0, "fecha_registro"] == "2025-06-15"
     assert resumenes["cliente"].nulos_imputados_por_columna["fecha_registro"] == 1
+
+
+def test_imputacion_temporal_no_introduce_fuga_de_informacion_futura(tablas_limpias_base):
+    tablas = {k: v.copy() for k, v in tablas_limpias_base.items()}
+    # Nulo inicial sin historia previa debe descartarse (nunca backfill desde el futuro)
+    # y nulo intermedio debe tomar el valor previo (120), nunca interpolar con el futuro (900)
+    tablas["inventario"] = pd.DataFrame(
+        [
+            {"inventario_id": 1, "producto_id": 1, "sucursal_id": 1, "fecha": "2025-01-06", "existencias": None},
+            {"inventario_id": 2, "producto_id": 1, "sucursal_id": 1, "fecha": "2025-01-13", "existencias": 120},
+            {"inventario_id": 3, "producto_id": 1, "sucursal_id": 1, "fecha": "2025-01-20", "existencias": None},
+            {"inventario_id": 4, "producto_id": 1, "sucursal_id": 1, "fecha": "2025-01-27", "existencias": 900},
+        ]
+    )
+    tablas["reporte_epidemiologico"] = pd.DataFrame(
+        [
+            {"reporte_id": 1, "region": "Central", "semana_inicio": "2025-01-06", "casos_ira": None},
+            {"reporte_id": 2, "region": "Central", "semana_inicio": "2025-01-13", "casos_ira": 200},
+            {"reporte_id": 3, "region": "Central", "semana_inicio": "2025-01-20", "casos_ira": None},
+            {"reporte_id": 4, "region": "Central", "semana_inicio": "2025-01-27", "casos_ira": 1000},
+        ]
+    )
+    # Cliente sin ventas y con fecha_registro nula no debe heredar mediana futura de otros clientes
+    tablas["cliente"] = pd.concat(
+        [
+            tablas["cliente"],
+            pd.DataFrame(
+                [
+                    {
+                        "cliente_id": 88,
+                        "nombre": "Cliente Sin Historial",
+                        "genero": "F",
+                        "fecha_nacimiento": None,
+                        "correo": None,
+                        "municipio": None,
+                        "afiliado_lealtad": False,
+                        "fecha_registro": None,
+                    }
+                ]
+            ),
+        ],
+        ignore_index=True,
+    )
+
+    limpias, _, _ = tratar_nulos_tablas(tablas)
+
+    assert list(limpias["inventario"]["inventario_id"]) == [2, 3, 4]
+    assert list(limpias["inventario"]["existencias"]) == [120, 120, 900]
+    assert list(limpias["reporte_epidemiologico"]["reporte_id"]) == [2, 3, 4]
+    assert list(limpias["reporte_epidemiologico"]["casos_ira"]) == [200, 200, 1000]
+    assert 88 not in set(limpias["cliente"]["cliente_id"])

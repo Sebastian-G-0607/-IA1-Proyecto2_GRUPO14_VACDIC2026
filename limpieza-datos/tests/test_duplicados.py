@@ -124,3 +124,21 @@ def test_duplicados_cliente_por_correo_remapean_ventas(tablas_limpias_base):
     assert mapeos["cliente"] == {50: 1}
     assert int(limpias["venta"].loc[0, "cliente_id"]) == 1
     assert resumenes["cliente"].duplicados_logicos_eliminados == 1
+
+
+def test_ventas_anonimas_sin_detalle_en_segundos_distintos_se_conservan():
+    tablas = {
+        "venta": pd.DataFrame(
+            [
+                {"venta_id": 1, "fecha": "2025-03-01 10:00:00", "sucursal_id": 1, "cliente_id": None, "total": 10.0},
+                {"venta_id": 2, "fecha": "2025-03-01 10:00:03", "sucursal_id": 1, "cliente_id": None, "total": 10.0},
+                {"venta_id": 3, "fecha": "2025-03-01 10:00:03", "sucursal_id": 1, "cliente_id": None, "total": 10.0},
+            ]
+        )
+    }
+
+    limpias, resumenes, _, _ = eliminar_duplicados_tablas(tablas)
+
+    # Venta 1 y 2 son en segundos distintos sin detalle -> legitimas; venta 3 en el mismo instante exacto -> duplicada
+    assert list(limpias["venta"]["venta_id"]) == [1, 2]
+    assert resumenes["venta"].duplicados_logicos_eliminados == 1

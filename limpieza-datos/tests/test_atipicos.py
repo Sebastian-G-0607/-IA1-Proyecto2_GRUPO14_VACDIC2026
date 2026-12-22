@@ -131,3 +131,35 @@ def test_deteccion_estadistica_serie_constante_y_picos_extremos(tablas_limpias_b
     assert len(limpias_elim["abastecimiento"]) == 15
     assert len(limpias_elim["reporte_epidemiologico"]) == 14
     assert res_elim["reporte_epidemiologico"].filas_eliminadas == 1
+
+
+def test_preserva_compras_legitimas_de_mayor_volumen_y_picos_validos(tablas_limpias_base):
+    tablas = {k: v.copy() for k, v in tablas_limpias_base.items()}
+    # 15 ventas normales de 1..2 unidades y una compra legitima de 15 unidades
+    filas_det = [
+        {
+            "detalle_id": i,
+            "venta_id": 101,
+            "producto_id": 1,
+            "cantidad": 1 + (i % 2),
+            "precio_unitario": 25.0,
+            "descuento": 0.0,
+        }
+        for i in range(1, 16)
+    ]
+    filas_det.append(
+        {
+            "detalle_id": 16,
+            "venta_id": 101,
+            "producto_id": 1,
+            "cantidad": 15,
+            "precio_unitario": 25.0,
+            "descuento": 0.0,
+        }
+    )
+    tablas["detalle_venta"] = pd.DataFrame(filas_det)
+
+    limpias, resumenes, _ = detectar_y_tratar_atipicos(tablas)
+
+    assert int(limpias["detalle_venta"].loc[limpias["detalle_venta"]["detalle_id"] == 16, "cantidad"].iloc[0]) == 15
+    assert resumenes["detalle_venta"].atipicos_gestionados_total == 0

@@ -213,3 +213,63 @@ def test_normalizacion_encadenada_laboratorio_y_producto_remapea_detalles(tablas
     assert mapeos["laboratorio"] == {2: 1}
     assert mapeos["producto"] == {2: 1}
     assert int(limpias["detalle_venta"].loc[0, "producto_id"]) == 1
+
+
+def test_no_fusiona_productos_similares_con_calificador_o_principio_activo_distinto(
+    tablas_limpias_base,
+):
+    tablas = {k: v.copy() for k, v in tablas_limpias_base.items()}
+    tablas["producto"] = pd.DataFrame(
+        [
+            {
+                "producto_id": 1,
+                "nombre": "Vitamina A",
+                "principio_activo": "retinol",
+                "laboratorio_id": 1,
+                "presentacion": "capsulas x 30",
+                "categoria": "vitaminas",
+                "precio_venta": 35.0,
+                "costo": 15.0,
+                "requiere_receta": False,
+            },
+            {
+                "producto_id": 2,
+                "nombre": "Vitamina C",
+                "principio_activo": "acido ascorbico",
+                "laboratorio_id": 1,
+                "presentacion": "capsulas x 30",
+                "categoria": "vitaminas",
+                "precio_venta": 38.0,
+                "costo": 16.0,
+                "requiere_receta": False,
+            },
+            {
+                "producto_id": 3,
+                "nombre": "Complejo B1",
+                "principio_activo": "tiamina",
+                "laboratorio_id": 1,
+                "presentacion": "tabletas x 20",
+                "categoria": "vitaminas",
+                "precio_venta": 40.0,
+                "costo": 18.0,
+                "requiere_receta": False,
+            },
+            {
+                "producto_id": 4,
+                "nombre": "Complejo B6",
+                "principio_activo": "piridoxina",
+                "laboratorio_id": 1,
+                "presentacion": "tabletas x 20",
+                "categoria": "vitaminas",
+                "precio_venta": 42.0,
+                "costo": 19.0,
+                "requiere_receta": False,
+            },
+        ]
+    )
+
+    limpias, resumenes, mapeos = normalizar_nombres_tablas(tablas)
+
+    assert len(limpias["producto"]) == 4
+    assert "producto" not in mapeos
+    assert resumenes["producto"].entidades_fusionadas == 0
