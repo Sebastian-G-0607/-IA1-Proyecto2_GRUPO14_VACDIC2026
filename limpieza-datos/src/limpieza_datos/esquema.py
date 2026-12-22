@@ -51,6 +51,10 @@ ORDEN_TOPOLOGICO_TABLAS: tuple[str, ...] = (
     "detalle_venta",
 )
 
+TABLAS_ANALITICAS: tuple[str, ...] = tuple(
+    tabla for tabla in ORDEN_TOPOLOGICO_TABLAS if tabla != "usuario_app"
+)
+
 
 DEFINICION_TABLAS: dict[str, DefinicionTabla] = {
     "laboratorio": DefinicionTabla(

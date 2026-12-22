@@ -2,8 +2,11 @@
 
 from limpieza_datos.atipicos import ResumenAtipicosTabla, detectar_y_tratar_atipicos
 from limpieza_datos.cargadores import (
+    ConfiguracionPostgresql,
+    abrir_conexion_postgresql_solo_lectura,
     cargar_desde_csv,
     cargar_desde_postgresql,
+    cargar_desde_postgresql_env,
     cargar_desde_sql_copy,
     copiar_tablas,
     exportar_a_csv,
@@ -13,6 +16,7 @@ from limpieza_datos.duplicados import ResumenDuplicadosTabla, eliminar_duplicado
 from limpieza_datos.esquema import (
     DEFINICION_TABLAS,
     ORDEN_TOPOLOGICO_TABLAS,
+    TABLAS_ANALITICAS,
     DefinicionTabla,
     LlaveForanea,
 )
@@ -39,11 +43,13 @@ from limpieza_datos.reporte import ReporteCalidad, ReporteTabla
 
 __all__ = [
     "ConfiguracionLimpieza",
+    "ConfiguracionPostgresql",
     "DEFINICION_TABLAS",
     "DefinicionTabla",
     "LimpiadorFarmacia",
     "LlaveForanea",
     "ORDEN_TOPOLOGICO_TABLAS",
+    "TABLAS_ANALITICAS",
     "ReporteCalidad",
     "ReporteTabla",
     "ResultadoLimpieza",
@@ -53,9 +59,11 @@ __all__ = [
     "ResumenIntegridadTabla",
     "ResumenNormalizacionTabla",
     "ResumenNulosTabla",
+    "abrir_conexion_postgresql_solo_lectura",
     "aplicar_integridad_referencial",
     "cargar_desde_csv",
     "cargar_desde_postgresql",
+    "cargar_desde_postgresql_env",
     "cargar_desde_sql_copy",
     "clave_canonica_laboratorio",
     "clave_canonica_presentacion",
