@@ -7,6 +7,11 @@ from typing import Mapping
 
 import pandas as pd
 
+from limpieza_datos._utilidades import (
+    convertir_enteros_nullable,
+    descartar_filas,
+    remapar_llaves_foraneas,
+)
 from limpieza_datos.cargadores import copiar_tablas
 from limpieza_datos.configuracion import ConfiguracionLimpieza
 from limpieza_datos.esquema import DEFINICION_TABLAS, ORDEN_TOPOLOGICO_TABLAS
@@ -20,20 +25,6 @@ class ResumenIntegridadTabla:
     fk_nulificadas: int = 0
     duplicados_post_remapeo_eliminados: int = 0
     totales_recalculados: int = 0
-
-
-def _convertir_enteros_si_aplica(df: pd.DataFrame, nombre_tabla: str) -> pd.DataFrame:
-    definicion = DEFINICION_TABLAS.get(nombre_tabla)
-    if definicion is None or df.empty:
-        return df
-    salida = df.copy()
-    for col in definicion.columnas_enteras:
-        if col not in salida.columns:
-            continue
-        numerica = pd.to_numeric(salida[col], errors="coerce")
-        if (numerica.isna() | (numerica % 1 == 0)).all():
-            salida[col] = numerica.astype("Int64")
-    return salida
 
 
 def aplicar_integridad_referencial(
@@ -54,19 +45,7 @@ def aplicar_integridad_referencial(
     ]
 
     if mapeos_ids:
-        for nombre in orden:
-            definicion = DEFINICION_TABLAS.get(nombre)
-            df = trabajo[nombre]
-            if definicion is None or df.empty:
-                continue
-            for fk in definicion.llaves_foraneas:
-                mapa = mapeos_ids.get(fk.tabla_padre)
-                if not mapa or fk.columna not in df.columns:
-                    continue
-                df[fk.columna] = df[fk.columna].map(
-                    lambda v, m=mapa: m.get(int(v), v) if not pd.isna(v) else v
-                )
-            trabajo[nombre] = _convertir_enteros_si_aplica(df, nombre)
+        remapar_llaves_foraneas(trabajo, mapeos_ids)
 
     for nombre in orden:
         definicion = DEFINICION_TABLAS.get(nombre)
@@ -98,32 +77,26 @@ def aplicar_integridad_referencial(
                 df.loc[invalido, fk.columna] = pd.NA
                 resumen.fk_nulificadas += cant
             else:
-                eliminadas = df.loc[invalido].copy()
-                eliminadas["_motivo_descarte"] = f"fk_huerfana_{fk.columna}_hacia_{fk.tabla_padre}"
-                descartados_totales.setdefault(nombre, []).append(eliminadas)
-                resumen.huerfanos_eliminados += cant
-                df = df.loc[~invalido].copy()
+                df, n = descartar_filas(
+                    df, invalido, f"fk_huerfana_{fk.columna}_hacia_{fk.tabla_padre}", descartados_totales.setdefault(nombre, [])
+                )
+                resumen.huerfanos_eliminados += n
 
         # Revalidar restricciones dependientes de llaves foraneas nulificadas
         if nombre == "promocion" and {"producto_id", "categoria"}.issubset(df.columns):
-            sin_alcance = df["producto_id"].isna() & df["categoria"].isna()
-            if sin_alcance.any():
-                eliminadas = df.loc[sin_alcance].copy()
-                eliminadas["_motivo_descarte"] = "promocion_sin_alcance_tras_fk"
-                descartados_totales.setdefault(nombre, []).append(eliminadas)
-                resumen.huerfanos_eliminados += int(sin_alcance.sum())
-                df = df.loc[~sin_alcance].copy()
+            df, n = descartar_filas(
+                df, df["producto_id"].isna() & df["categoria"].isna(), "promocion_sin_alcance_tras_fk", descartados_totales.setdefault(nombre, [])
+            )
+            resumen.huerfanos_eliminados += n
 
         if nombre == "usuario_app" and {"rol", "cliente_id", "sucursal_id"}.issubset(df.columns):
             invalido_rol = ((df["rol"] == "cliente") & df["cliente_id"].isna()) | (
                 (df["rol"] == "farmaceutico") & df["sucursal_id"].isna()
             )
-            if invalido_rol.any():
-                eliminadas = df.loc[invalido_rol].copy()
-                eliminadas["_motivo_descarte"] = "usuario_app_inconsistente_tras_fk"
-                descartados_totales.setdefault(nombre, []).append(eliminadas)
-                resumen.huerfanos_eliminados += int(invalido_rol.sum())
-                df = df.loc[~invalido_rol].copy()
+            df, n = descartar_filas(
+                df, invalido_rol, "usuario_app_inconsistente_tras_fk", descartados_totales.setdefault(nombre, [])
+            )
+            resumen.huerfanos_eliminados += n
 
         # Consolidar posibles colisiones de clave unica tras remapeo de entidades
         if nombre == "producto_enfermedad" and {"producto_id", "enfermedad_id"}.issubset(df.columns):
@@ -147,7 +120,7 @@ def aplicar_integridad_referencial(
                 df = df[cols_orig]
                 resumen.duplicados_post_remapeo_eliminados += antes - len(df)
 
-        trabajo[nombre] = _convertir_enteros_si_aplica(df.reset_index(drop=True), nombre)
+        trabajo[nombre] = convertir_enteros_nullable(df.reset_index(drop=True), nombre)
 
     # Reconciliar venta.total con detalle_venta
     if (

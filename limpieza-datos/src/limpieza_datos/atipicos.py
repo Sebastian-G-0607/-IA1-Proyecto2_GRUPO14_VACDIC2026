@@ -8,6 +8,7 @@ from typing import Mapping
 import numpy as np
 import pandas as pd
 
+from limpieza_datos._utilidades import descartar_filas
 from limpieza_datos.cargadores import copiar_tablas
 from limpieza_datos.configuracion import ConfiguracionLimpieza
 
@@ -40,6 +41,22 @@ def _registrar(resumen: ResumenAtipicosTabla, columna: str, cantidad: int, regla
         resumen.reglas_aplicadas.append(regla)
 
 
+def _eliminar_atipicos(
+    df: pd.DataFrame,
+    columna: str,
+    mascara: pd.Series,
+    regla: str,
+    resumen: ResumenAtipicosTabla,
+    descartados: list[pd.DataFrame],
+) -> pd.DataFrame:
+    if not mascara.any():
+        return df
+    df, n = descartar_filas(df, mascara, regla, descartados)
+    _registrar(resumen, columna, n, regla)
+    resumen.filas_eliminadas += n
+    return df
+
+
 def _calcular_limite_superior_robusto(
     serie: pd.Series,
     cfg: ConfiguracionLimpieza,
@@ -50,489 +67,215 @@ def _calcular_limite_superior_robusto(
     if len(valores) < cfg.min_muestras_estadistica:
         return None
 
-    q1 = float(valores.quantile(0.25))
-    q3 = float(valores.quantile(0.75))
+    q1, q3 = float(valores.quantile(0.25)), float(valores.quantile(0.75))
     iqr = q3 - q1
     mediana = float(valores.median())
     mad = float(np.median(np.abs(valores.to_numpy(dtype=float) - mediana)))
 
     if iqr > 0 and mad > 0:
-        limite_iqr = q3 + cfg.factor_iqr * iqr
-        limite_mad = mediana + (cfg.umbral_z_mad * mad) / 0.6745
-        limite = max(limite_iqr, limite_mad, piso_minimo)
-        return limite
-
+        return max(q3 + cfg.factor_iqr * iqr, mediana + (cfg.umbral_z_mad * mad) / 0.6745, piso_minimo)
     if iqr > 0:
         return max(q3 + cfg.factor_iqr * iqr, piso_minimo)
-
     if mediana > 0:
         return max(mediana * cfg.factor_extremo_serie_constante, piso_minimo)
-
     return None
 
 
-def _gestionar_limite_superior(
+def _gestionar_atipicos(
     df: pd.DataFrame,
     columna: str,
-    mascara_atipicos: pd.Series,
-    limite_acote: pd.Series | float,
+    mascara: pd.Series,
+    reemplazo: pd.Series | float,
     regla: str,
     cfg: ConfiguracionLimpieza,
     resumen: ResumenAtipicosTabla,
     descartados: list[pd.DataFrame],
     entero: bool = False,
 ) -> pd.DataFrame:
-    if not mascara_atipicos.any():
+    if not mascara.any():
         return df
-
-    cant = int(mascara_atipicos.sum())
-    _registrar(resumen, columna, cant, regla)
-
     if cfg.estrategia_atipicos == "eliminar":
-        eliminadas = df.loc[mascara_atipicos].copy()
-        eliminadas["_motivo_descarte"] = regla
-        descartados.append(eliminadas)
-        resumen.filas_eliminadas += cant
-        return df.loc[~mascara_atipicos].copy()
+        return _eliminar_atipicos(df, columna, mascara, regla, resumen, descartados)
 
-    if isinstance(limite_acote, pd.Series):
-        nuevos = limite_acote.loc[mascara_atipicos]
-    else:
-        nuevos = limite_acote
-    if entero:
-        nuevos = np.round(nuevos)
-    df.loc[mascara_atipicos, columna] = nuevos
+    cant = int(mascara.sum())
+    _registrar(resumen, columna, cant, regla)
+    nuevos = reemplazo.loc[mascara] if isinstance(reemplazo, pd.Series) else reemplazo
+    df.loc[mascara, columna] = np.round(nuevos) if entero else nuevos
     resumen.atipicos_acotados_o_corregidos += cant
     return df
 
 
-def _tratar_atipicos_producto(
+def _gestionar_extremos_por_grupo(
     df: pd.DataFrame,
+    columna_grupo: str,
+    columna_valor: str,
+    piso_minimo: float,
+    regla: str,
     cfg: ConfiguracionLimpieza,
     resumen: ResumenAtipicosTabla,
     descartados: list[pd.DataFrame],
 ) -> pd.DataFrame:
-    if df.empty:
+    if columna_grupo not in df.columns or columna_valor not in df.columns:
         return df
+    mask_total = pd.Series(False, index=df.index)
+    topes = pd.Series(np.nan, index=df.index, dtype=float)
+    for _, grupo in df.groupby(columna_grupo):
+        limite = _calcular_limite_superior_robusto(grupo[columna_valor], cfg, piso_minimo=piso_minimo)
+        if limite is None:
+            continue
+        vals = pd.to_numeric(grupo[columna_valor], errors="coerce")
+        ext = vals > limite
+        if ext.any():
+            mask_total.loc[grupo.index[ext]] = True
+            topes.loc[grupo.index[ext]] = round(limite)
+    return _gestionar_atipicos(
+        df, columna_valor, mask_total, topes, regla, cfg, resumen, descartados, entero=True
+    )
 
+
+def _tratar_producto(
+    df: pd.DataFrame, cfg: ConfiguracionLimpieza, resumen: ResumenAtipicosTabla, descartados: list[pd.DataFrame]
+) -> pd.DataFrame:
     if "precio_venta" in df.columns:
         precios = pd.to_numeric(df["precio_venta"], errors="coerce")
-        inv_precio = precios <= 0
-        if inv_precio.any():
-            validos = precios[precios > 0]
+        validos = precios[precios > 0]
+        if (precios <= 0).any():
             if not validos.empty and cfg.estrategia_atipicos == "acotar":
-                mediana = round(float(validos.median()), 2)
-                df.loc[inv_precio, "precio_venta"] = mediana
-                _registrar(resumen, "precio_venta", int(inv_precio.sum()), "precio_venta_no_positivo")
-                resumen.atipicos_acotados_o_corregidos += int(inv_precio.sum())
-            else:
-                _registrar(resumen, "precio_venta", int(inv_precio.sum()), "precio_venta_no_positivo")
-                eliminadas = df.loc[inv_precio].copy()
-                eliminadas["_motivo_descarte"] = "precio_venta_no_positivo"
-                descartados.append(eliminadas)
-                resumen.filas_eliminadas += int(inv_precio.sum())
-                df = df.loc[~inv_precio].copy()
-
-        precios = pd.to_numeric(df["precio_venta"], errors="coerce")
-        limite_extremo = _calcular_limite_superior_robusto(
-            precios,
-            ConfiguracionLimpieza(
-                factor_iqr=cfg.factor_iqr * 3.0,
-                umbral_z_mad=cfg.umbral_z_mad * 2.5,
-                min_muestras_estadistica=cfg.min_muestras_estadistica,
-            ),
-            piso_minimo=1000.0,
-        )
-        if limite_extremo is not None:
-            mask_ext = precios > limite_extremo
-            if mask_ext.any():
-                mediana_precio = round(float(precios[~mask_ext].median()), 2)
-                df = _gestionar_limite_superior(
+                df = _gestionar_atipicos(
                     df,
                     "precio_venta",
-                    mask_ext,
-                    mediana_precio,
-                    "precio_venta_atipico_extremo",
+                    precios <= 0,
+                    round(float(validos.median()), 2),
+                    "precio_venta_no_positivo",
                     cfg,
                     resumen,
                     descartados,
-                    entero=False,
                 )
+            else:
+                df = _eliminar_atipicos(df, "precio_venta", precios <= 0, "precio_venta_no_positivo", resumen, descartados)
 
-    if "costo" in df.columns and "precio_venta" in df.columns:
-        costos = pd.to_numeric(df["costo"], errors="coerce")
         precios = pd.to_numeric(df["precio_venta"], errors="coerce")
-        validos_ratio = (costos > 0) & (precios > 0) & (costos <= precios * cfg.max_ratio_costo_precio)
-        ratio_med = (
-            float((costos[validos_ratio] / precios[validos_ratio]).median())
-            if validos_ratio.any()
-            else 0.5
+        cfg_ext = ConfiguracionLimpieza(
+            factor_iqr=cfg.factor_iqr * 3.0,
+            umbral_z_mad=cfg.umbral_z_mad * 2.5,
+            min_muestras_estadistica=cfg.min_muestras_estadistica,
         )
-
-        inv_costo = (costos <= 0) | (costos > precios * cfg.max_ratio_costo_precio)
-        if inv_costo.any():
-            reemplazo = (precios * ratio_med).round(2).clip(lower=0.01)
-            df = _gestionar_limite_superior(
+        limite_ext = _calcular_limite_superior_robusto(precios, cfg_ext, piso_minimo=1000.0)
+        if limite_ext is not None and (precios > limite_ext).any():
+            mask_ext = precios > limite_ext
+            df = _gestionar_atipicos(
                 df,
-                "costo",
-                inv_costo,
-                reemplazo,
-                "costo_inconsistente_con_precio_venta",
+                "precio_venta",
+                mask_ext,
+                round(float(precios[~mask_ext].median()), 2),
+                "precio_venta_atipico_extremo",
                 cfg,
                 resumen,
                 descartados,
-                entero=False,
             )
 
+    if {"costo", "precio_venta"}.issubset(df.columns):
+        costos = pd.to_numeric(df["costo"], errors="coerce")
+        precios = pd.to_numeric(df["precio_venta"], errors="coerce")
+        validos_r = (costos > 0) & (precios > 0) & (costos <= precios * cfg.max_ratio_costo_precio)
+        ratio_med = float((costos[validos_r] / precios[validos_r]).median()) if validos_r.any() else 0.5
+        inv_costo = (costos <= 0) | (costos > precios * cfg.max_ratio_costo_precio)
+        df = _gestionar_atipicos(
+            df,
+            "costo",
+            inv_costo,
+            (precios * ratio_med).round(2).clip(lower=0.01),
+            "costo_inconsistente_con_precio_venta",
+            cfg,
+            resumen,
+            descartados,
+        )
     return df
 
 
-def _tratar_atipicos_detalle_venta(
+def _tratar_detalle_venta(
     df: pd.DataFrame,
     producto_df: pd.DataFrame | None,
     cfg: ConfiguracionLimpieza,
     resumen: ResumenAtipicosTabla,
     descartados: list[pd.DataFrame],
 ) -> pd.DataFrame:
-    if df.empty:
-        return df
-
     if "cantidad" in df.columns:
         cant = pd.to_numeric(df["cantidad"], errors="coerce")
-        no_pos = cant <= 0
-        if no_pos.any():
-            n = int(no_pos.sum())
-            _registrar(resumen, "cantidad", n, "cantidad_no_positiva")
-            eliminadas = df.loc[no_pos].copy()
-            eliminadas["_motivo_descarte"] = "cantidad_no_positiva"
-            descartados.append(eliminadas)
-            resumen.filas_eliminadas += n
-            df = df.loc[~no_pos].copy()
-
+        df = _eliminar_atipicos(df, "cantidad", cant <= 0, "cantidad_no_positiva", resumen, descartados)
         cant = pd.to_numeric(df["cantidad"], errors="coerce")
-        limite_stat = _calcular_limite_superior_robusto(cant, cfg, piso_minimo=30.0)
-        limite_sup = (
-            min(float(cfg.max_cantidad_venta), limite_stat)
-            if limite_stat is not None
-            else float(cfg.max_cantidad_venta)
-        )
-        mask_alta = cant > limite_sup
-        df = _gestionar_limite_superior(
-            df,
-            "cantidad",
-            mask_alta,
-            int(round(limite_sup)),
-            "cantidad_venta_atipica",
-            cfg,
-            resumen,
-            descartados,
-            entero=True,
+        lim_stat = _calcular_limite_superior_robusto(cant, cfg, piso_minimo=30.0)
+        lim_sup = min(float(cfg.max_cantidad_venta), lim_stat) if lim_stat is not None else float(cfg.max_cantidad_venta)
+        df = _gestionar_atipicos(
+            df, "cantidad", cant > lim_sup, int(round(lim_sup)), "cantidad_venta_atipica", cfg, resumen, descartados, entero=True
         )
 
     if "precio_unitario" in df.columns:
         precios_u = pd.to_numeric(df["precio_unitario"], errors="coerce")
-        mapa_catalogo: dict[int, float] = {}
+        mapa_cat: dict[int, float] = {}
         if producto_df is not None and {"producto_id", "precio_venta"}.issubset(producto_df.columns):
-            cat_valid = producto_df[["producto_id", "precio_venta"]].dropna()
-            mapa_catalogo = {
-                int(pid): float(pv)
-                for pid, pv in zip(cat_valid["producto_id"], cat_valid["precio_venta"])
-                if float(pv) > 0
-            }
+            cat_ok = producto_df[["producto_id", "precio_venta"]].dropna()
+            mapa_cat = {int(p): float(v) for p, v in zip(cat_ok["producto_id"], cat_ok["precio_venta"]) if float(v) > 0}
 
-        if mapa_catalogo and "producto_id" in df.columns:
-            precio_cat = df["producto_id"].map(
-                lambda pid: mapa_catalogo.get(int(pid), np.nan) if not pd.isna(pid) else np.nan
+        if mapa_cat and "producto_id" in df.columns:
+            p_cat = df["producto_id"].map(lambda p: mapa_cat.get(int(p), np.nan) if not pd.isna(p) else np.nan)
+            fuera = (precios_u <= 0) | (
+                p_cat.notna()
+                & ((precios_u < p_cat * cfg.min_ratio_precio_catalogo) | (precios_u > p_cat * cfg.max_ratio_precio_catalogo))
             )
-            fuera_rango = (precios_u <= 0) | (
-                precio_cat.notna()
-                & (
-                    (precios_u < precio_cat * cfg.min_ratio_precio_catalogo)
-                    | (precios_u > precio_cat * cfg.max_ratio_precio_catalogo)
-                )
+            df = _gestionar_atipicos(
+                df,
+                "precio_unitario",
+                fuera & p_cat.notna(),
+                p_cat.round(2),
+                "precio_unitario_fuera_de_rango_catalogo",
+                cfg,
+                resumen,
+                descartados,
             )
-            if fuera_rango.any():
-                con_cat = fuera_rango & precio_cat.notna()
-                sin_cat = fuera_rango & precio_cat.isna()
-                if con_cat.any():
-                    df = _gestionar_limite_superior(
-                        df,
-                        "precio_unitario",
-                        con_cat,
-                        precio_cat.round(2),
-                        "precio_unitario_fuera_de_rango_catalogo",
-                        cfg,
-                        resumen,
-                        descartados,
-                        entero=False,
-                    )
-                if sin_cat.any():
-                    n = int(sin_cat.sum())
-                    _registrar(resumen, "precio_unitario", n, "precio_unitario_no_positivo")
-                    eliminadas = df.loc[sin_cat].copy()
-                    eliminadas["_motivo_descarte"] = "precio_unitario_no_positivo"
-                    descartados.append(eliminadas)
-                    resumen.filas_eliminadas += n
-                    df = df.loc[~sin_cat].copy()
+            precios_u = pd.to_numeric(df["precio_unitario"], errors="coerce")
+            p_cat = df["producto_id"].map(lambda p: mapa_cat.get(int(p), np.nan) if not pd.isna(p) else np.nan)
+            df = _eliminar_atipicos(
+                df, "precio_unitario", (precios_u <= 0) & p_cat.isna(), "precio_unitario_no_positivo", resumen, descartados
+            )
         else:
-            no_pos = precios_u <= 0
-            if no_pos.any():
-                n = int(no_pos.sum())
-                _registrar(resumen, "precio_unitario", n, "precio_unitario_no_positivo")
-                eliminadas = df.loc[no_pos].copy()
-                eliminadas["_motivo_descarte"] = "precio_unitario_no_positivo"
-                descartados.append(eliminadas)
-                resumen.filas_eliminadas += n
-                df = df.loc[~no_pos].copy()
+            df = _eliminar_atipicos(df, "precio_unitario", precios_u <= 0, "precio_unitario_no_positivo", resumen, descartados)
 
     if "descuento" in df.columns:
         desc = pd.to_numeric(df["descuento"], errors="coerce")
-        neg = desc < 0
-        if neg.any():
-            df = _gestionar_limite_superior(
-                df,
-                "descuento",
-                neg,
-                0.0,
-                "descuento_negativo",
-                cfg,
-                resumen,
-                descartados,
-                entero=False,
-            )
+        df = _gestionar_atipicos(df, "descuento", desc < 0, 0.0, "descuento_negativo", cfg, resumen, descartados)
         desc = pd.to_numeric(df["descuento"], errors="coerce")
-        mayor_100 = desc > 100
-        if mayor_100.any():
-            df = _gestionar_limite_superior(
-                df,
-                "descuento",
-                mayor_100,
-                0.0,
-                "descuento_mayor_a_100",
-                cfg,
-                resumen,
-                descartados,
-                entero=False,
-            )
-
+        df = _gestionar_atipicos(df, "descuento", desc > 100, 0.0, "descuento_mayor_a_100", cfg, resumen, descartados)
     return df
 
 
-def _tratar_atipicos_venta(
-    df: pd.DataFrame,
-    cfg: ConfiguracionLimpieza,
-    resumen: ResumenAtipicosTabla,
-    descartados: list[pd.DataFrame],
+def _tratar_abastecimiento(
+    df: pd.DataFrame, cfg: ConfiguracionLimpieza, resumen: ResumenAtipicosTabla, descartados: list[pd.DataFrame]
 ) -> pd.DataFrame:
-    if df.empty or "total" not in df.columns:
-        return df
-    totales = pd.to_numeric(df["total"], errors="coerce")
-    neg = totales < 0
-    if neg.any():
-        df = _gestionar_limite_superior(
-            df,
-            "total",
-            neg,
-            0.0,
-            "total_venta_negativo",
-            cfg,
-            resumen,
-            descartados,
-            entero=False,
-        )
-    return df
-
-
-def _tratar_atipicos_inventario(
-    df: pd.DataFrame,
-    cfg: ConfiguracionLimpieza,
-    resumen: ResumenAtipicosTabla,
-    descartados: list[pd.DataFrame],
-) -> pd.DataFrame:
-    if df.empty or "existencias" not in df.columns:
-        return df
-
-    ex = pd.to_numeric(df["existencias"], errors="coerce")
-    neg = ex < 0
-    if neg.any():
-        df = _gestionar_limite_superior(
-            df,
-            "existencias",
-            neg,
-            0,
-            "existencias_negativas",
-            cfg,
-            resumen,
-            descartados,
-            entero=True,
-        )
-
-    ex = pd.to_numeric(df["existencias"], errors="coerce")
-    if "producto_id" in df.columns:
-        mask_total = pd.Series(False, index=df.index)
-        topes = pd.Series(np.nan, index=df.index, dtype=float)
-        for _, grupo in df.groupby("producto_id"):
-            limite = _calcular_limite_superior_robusto(
-                grupo["existencias"], cfg, piso_minimo=200.0
-            )
-            if limite is None:
-                continue
-            vals = pd.to_numeric(grupo["existencias"], errors="coerce")
-            ext = vals > limite
-            if ext.any():
-                mask_total.loc[grupo.index[ext]] = True
-                topes.loc[grupo.index[ext]] = round(limite)
-        if mask_total.any():
-            df = _gestionar_limite_superior(
-                df,
-                "existencias",
-                mask_total,
-                topes,
-                "existencias_atipicas_estadisticas",
-                cfg,
-                resumen,
-                descartados,
-                entero=True,
-            )
-    return df
-
-
-def _tratar_atipicos_abastecimiento(
-    df: pd.DataFrame,
-    cfg: ConfiguracionLimpieza,
-    resumen: ResumenAtipicosTabla,
-    descartados: list[pd.DataFrame],
-) -> pd.DataFrame:
-    if df.empty:
-        return df
-
     if "cantidad_pedida" in df.columns:
         ped = pd.to_numeric(df["cantidad_pedida"], errors="coerce")
-        no_pos = ped <= 0
-        if no_pos.any():
-            n = int(no_pos.sum())
-            _registrar(resumen, "cantidad_pedida", n, "cantidad_pedida_no_positiva")
-            eliminadas = df.loc[no_pos].copy()
-            eliminadas["_motivo_descarte"] = "cantidad_pedida_no_positiva"
-            descartados.append(eliminadas)
-            resumen.filas_eliminadas += n
-            df = df.loc[~no_pos].copy()
-
+        df = _eliminar_atipicos(df, "cantidad_pedida", ped <= 0, "cantidad_pedida_no_positiva", resumen, descartados)
         ped = pd.to_numeric(df["cantidad_pedida"], errors="coerce")
         limite = _calcular_limite_superior_robusto(ped, cfg, piso_minimo=500.0)
         if limite is not None:
-            mask_ext = ped > limite
-            df = _gestionar_limite_superior(
-                df,
-                "cantidad_pedida",
-                mask_ext,
-                int(round(limite)),
-                "cantidad_pedida_atipica",
-                cfg,
-                resumen,
-                descartados,
-                entero=True,
+            df = _gestionar_atipicos(
+                df, "cantidad_pedida", ped > limite, int(round(limite)), "cantidad_pedida_atipica", cfg, resumen, descartados, entero=True
             )
 
     if "cantidad_entregada" in df.columns:
         ent = pd.to_numeric(df["cantidad_entregada"], errors="coerce")
-        neg = ent < 0
-        if neg.any():
-            df = _gestionar_limite_superior(
-                df,
-                "cantidad_entregada",
-                neg,
-                0,
-                "cantidad_entregada_negativa",
-                cfg,
-                resumen,
-                descartados,
-                entero=True,
-            )
+        df = _gestionar_atipicos(
+            df, "cantidad_entregada", ent < 0, 0, "cantidad_entregada_negativa", cfg, resumen, descartados, entero=True
+        )
         if "cantidad_pedida" in df.columns:
             ent = pd.to_numeric(df["cantidad_entregada"], errors="coerce")
             ped = pd.to_numeric(df["cantidad_pedida"], errors="coerce")
-            exceso = ent > ped * 2.0
-            if exceso.any():
-                df = _gestionar_limite_superior(
-                    df,
-                    "cantidad_entregada",
-                    exceso,
-                    ped,
-                    "cantidad_entregada_excede_pedido",
-                    cfg,
-                    resumen,
-                    descartados,
-                    entero=True,
-                )
-    return df
-
-
-def _tratar_atipicos_promocion(
-    df: pd.DataFrame,
-    resumen: ResumenAtipicosTabla,
-    descartados: list[pd.DataFrame],
-) -> pd.DataFrame:
-    if df.empty or "descuento_pct" not in df.columns:
-        return df
-    desc = pd.to_numeric(df["descuento_pct"], errors="coerce")
-    invalido = (desc <= 0) | (desc >= 100)
-    if invalido.any():
-        n = int(invalido.sum())
-        _registrar(resumen, "descuento_pct", n, "descuento_promocion_fuera_de_rango")
-        eliminadas = df.loc[invalido].copy()
-        eliminadas["_motivo_descarte"] = "descuento_promocion_fuera_de_rango"
-        descartados.append(eliminadas)
-        resumen.filas_eliminadas += n
-        df = df.loc[~invalido].copy()
-    return df
-
-
-def _tratar_atipicos_reporte_epidemiologico(
-    df: pd.DataFrame,
-    cfg: ConfiguracionLimpieza,
-    resumen: ResumenAtipicosTabla,
-    descartados: list[pd.DataFrame],
-) -> pd.DataFrame:
-    if df.empty or "casos_ira" not in df.columns:
-        return df
-
-    casos = pd.to_numeric(df["casos_ira"], errors="coerce")
-    neg = casos < 0
-    if neg.any():
-        df = _gestionar_limite_superior(
-            df,
-            "casos_ira",
-            neg,
-            0,
-            "casos_ira_negativos",
-            cfg,
-            resumen,
-            descartados,
-            entero=True,
-        )
-
-    if "region" in df.columns:
-        mask_total = pd.Series(False, index=df.index)
-        topes = pd.Series(np.nan, index=df.index, dtype=float)
-        for _, grupo in df.groupby("region"):
-            limite = _calcular_limite_superior_robusto(
-                grupo["casos_ira"], cfg, piso_minimo=2000.0
-            )
-            if limite is None:
-                continue
-            vals = pd.to_numeric(grupo["casos_ira"], errors="coerce")
-            ext = vals > limite
-            if ext.any():
-                mask_total.loc[grupo.index[ext]] = True
-                topes.loc[grupo.index[ext]] = round(limite)
-        if mask_total.any():
-            df = _gestionar_limite_superior(
+            df = _gestionar_atipicos(
                 df,
-                "casos_ira",
-                mask_total,
-                topes,
-                "casos_ira_atipicos_estadisticos",
+                "cantidad_entregada",
+                ent > ped * 2.0,
+                ped,
+                "cantidad_entregada_excede_pedido",
                 cfg,
                 resumen,
                 descartados,
@@ -548,12 +291,10 @@ def detectar_y_tratar_atipicos(
     """Detecta y trata valores atipicos mediante reglas explicitas de negocio y estadistica robusta."""
     cfg = configuracion or ConfiguracionLimpieza()
     trabajo = copiar_tablas(tablas)
-    resumenes: dict[str, ResumenAtipicosTabla] = {
-        nombre: ResumenAtipicosTabla() for nombre in trabajo
-    }
+    resumenes: dict[str, ResumenAtipicosTabla] = {nombre: ResumenAtipicosTabla() for nombre in trabajo}
     descartados_totales: dict[str, pd.DataFrame] = {}
 
-    secuencia = [
+    secuencia = (
         "producto",
         "detalle_venta",
         "venta",
@@ -561,30 +302,40 @@ def detectar_y_tratar_atipicos(
         "abastecimiento",
         "promocion",
         "reporte_epidemiologico",
-    ]
+    )
     for nombre in secuencia:
-        if nombre not in trabajo:
+        if nombre not in trabajo or trabajo[nombre].empty:
             continue
         df = trabajo[nombre]
         resumen = resumenes[nombre]
         lista_desc: list[pd.DataFrame] = []
 
         if nombre == "producto":
-            df = _tratar_atipicos_producto(df, cfg, resumen, lista_desc)
+            df = _tratar_producto(df, cfg, resumen, lista_desc)
         elif nombre == "detalle_venta":
-            df = _tratar_atipicos_detalle_venta(
-                df, trabajo.get("producto"), cfg, resumen, lista_desc
+            df = _tratar_detalle_venta(df, trabajo.get("producto"), cfg, resumen, lista_desc)
+        elif nombre == "venta" and "total" in df.columns:
+            tot = pd.to_numeric(df["total"], errors="coerce")
+            df = _gestionar_atipicos(df, "total", tot < 0, 0.0, "total_venta_negativo", cfg, resumen, lista_desc)
+        elif nombre == "inventario" and "existencias" in df.columns:
+            ex = pd.to_numeric(df["existencias"], errors="coerce")
+            df = _gestionar_atipicos(df, "existencias", ex < 0, 0, "existencias_negativas", cfg, resumen, lista_desc, entero=True)
+            df = _gestionar_extremos_por_grupo(
+                df, "producto_id", "existencias", 200.0, "existencias_atipicas_estadisticas", cfg, resumen, lista_desc
             )
-        elif nombre == "venta":
-            df = _tratar_atipicos_venta(df, cfg, resumen, lista_desc)
-        elif nombre == "inventario":
-            df = _tratar_atipicos_inventario(df, cfg, resumen, lista_desc)
         elif nombre == "abastecimiento":
-            df = _tratar_atipicos_abastecimiento(df, cfg, resumen, lista_desc)
-        elif nombre == "promocion":
-            df = _tratar_atipicos_promocion(df, resumen, lista_desc)
-        elif nombre == "reporte_epidemiologico":
-            df = _tratar_atipicos_reporte_epidemiologico(df, cfg, resumen, lista_desc)
+            df = _tratar_abastecimiento(df, cfg, resumen, lista_desc)
+        elif nombre == "promocion" and "descuento_pct" in df.columns:
+            desc = pd.to_numeric(df["descuento_pct"], errors="coerce")
+            df = _eliminar_atipicos(
+                df, "descuento_pct", (desc <= 0) | (desc >= 100), "descuento_promocion_fuera_de_rango", resumen, lista_desc
+            )
+        elif nombre == "reporte_epidemiologico" and "casos_ira" in df.columns:
+            casos = pd.to_numeric(df["casos_ira"], errors="coerce")
+            df = _gestionar_atipicos(df, "casos_ira", casos < 0, 0, "casos_ira_negativos", cfg, resumen, lista_desc, entero=True)
+            df = _gestionar_extremos_por_grupo(
+                df, "region", "casos_ira", 2000.0, "casos_ira_atipicos_estadisticos", cfg, resumen, lista_desc
+            )
 
         trabajo[nombre] = df.reset_index(drop=True)
         if lista_desc:

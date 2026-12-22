@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 import numpy as np
 import pandas as pd
 
+from limpieza_datos._utilidades import (
+    convertir_enteros_nullable,
+    descartar_filas,
+    es_nulo_escalar,
+    quitar_acentos,
+)
 from limpieza_datos.cargadores import copiar_tablas
 from limpieza_datos.configuracion import ConfiguracionLimpieza
 from limpieza_datos.esquema import DEFINICION_TABLAS, ORDEN_TOPOLOGICO_TABLAS
@@ -21,6 +26,64 @@ _SENTINELAS_NULO = frozenset(
 _VALORES_VERDADERO = frozenset({"true", "t", "1", "si", "sí", "s", "yes", "y"})
 _VALORES_FALSO = frozenset({"false", "f", "0", "no", "n"})
 _PATRON_MONEDA = re.compile(r"^\s*(?:Q|\$|GTQ)\s*", re.IGNORECASE)
+
+_MAPAS_CATEGORICOS: dict[tuple[str, str], tuple[dict[str, str], tuple[str, ...]]] = {
+    ("laboratorio", "tipo"): (
+        {"marca": "marca", "generico": "generico", "gen": "generico"},
+        ("marca", "generico"),
+    ),
+    ("sucursal", "estado"): (
+        {"abierta": "abierta", "activa": "abierta", "cerrada": "cerrada", "inactiva": "cerrada"},
+        ("abierta", "cerrada"),
+    ),
+    ("cliente", "genero"): (
+        {
+            "f": "F",
+            "femenino": "F",
+            "mujer": "F",
+            "m": "M",
+            "masculino": "M",
+            "hombre": "M",
+            "o": "O",
+            "otro": "O",
+        },
+        ("F", "M", "O"),
+    ),
+    ("evento_sucursal", "tipo"): (
+        {
+            "apertura": "apertura",
+            "cierre_temporal": "cierre_temporal",
+            "cierre temporal": "cierre_temporal",
+            "remodelacion": "remodelacion",
+            "cambio_horario": "cambio_horario",
+            "cambio horario": "cambio_horario",
+        },
+        ("apertura", "cierre_temporal", "remodelacion", "cambio_horario"),
+    ),
+    ("abastecimiento", "estado"): (
+        {
+            "entregado": "entregado",
+            "completo": "entregado",
+            "parcial": "parcial",
+            "no_surtido": "no_surtido",
+            "no surtido": "no_surtido",
+            "cancelado": "no_surtido",
+        },
+        ("entregado", "parcial", "no_surtido"),
+    ),
+    ("enfermedad", "origen"): (
+        {"comun": "comun", "ficticia": "ficticia"},
+        ("comun", "ficticia"),
+    ),
+    ("enfermedad", "gravedad"): (
+        {"leve": "leve", "moderada": "moderada", "grave": "grave"},
+        ("leve", "moderada", "grave"),
+    ),
+    ("usuario_app", "rol"): (
+        {"cliente": "cliente", "farmaceutico": "farmaceutico", "gerente": "gerente"},
+        ("cliente", "farmaceutico", "gerente"),
+    ),
+}
 
 
 @dataclass(slots=True)
@@ -41,43 +104,20 @@ class ResumenNulosTabla:
         return sum(self.nulos_imputados_por_columna.values())
 
 
-def _quitar_acentos_basico(texto: str) -> str:
-    descompuesto = unicodedata.normalize("NFKD", texto)
-    return "".join(c for c in descompuesto if not unicodedata.combining(c))
-
-
-def _es_nulo_escalar(valor: Any) -> bool:
-    if valor is None or valor is pd.NA:
-        return True
-    if isinstance(valor, (float, np.floating)) and np.isnan(valor):
-        return True
-    if isinstance(valor, pd.Timestamp) and pd.isna(valor):
-        return True
-    try:
-        resultado = pd.isna(valor)
-        if isinstance(resultado, (bool, np.bool_)):
-            return bool(resultado)
-    except (TypeError, ValueError):
-        return False
-    return False
-
-
 def normalizar_sentinelas_nulos(df: pd.DataFrame) -> pd.DataFrame:
     """Convierte representaciones textuales vacias o sentinelas de nulo en valores NA reales."""
     salida = df.copy(deep=True)
     for col in salida.columns:
         if pd.api.types.is_object_dtype(salida[col]) or pd.api.types.is_string_dtype(salida[col]):
-            def _limpiar_valor(v: Any) -> Any:
-                if _es_nulo_escalar(v):
-                    return None
-                if isinstance(v, str):
-                    limpio = v.strip()
-                    if limpio.lower() in _SENTINELAS_NULO:
-                        return None
-                    return limpio
-                return v
-
-            salida[col] = salida[col].map(_limpiar_valor)
+            salida[col] = salida[col].map(
+                lambda v: None
+                if es_nulo_escalar(v)
+                else (
+                    None
+                    if isinstance(v, str) and v.strip().lower() in _SENTINELAS_NULO
+                    else (v.strip() if isinstance(v, str) else v)
+                )
+            )
     return salida
 
 
@@ -85,18 +125,14 @@ def coercer_serie_booleana(serie: pd.Series) -> pd.Series:
     """Convierte representaciones booleanas comunes a bool/None sin perder nulos."""
 
     def _parsear(valor: Any) -> bool | None:
-        if _es_nulo_escalar(valor):
+        if es_nulo_escalar(valor):
             return None
         if isinstance(valor, (bool, np.bool_)):
             return bool(valor)
-        if isinstance(valor, (int, np.integer)):
-            if valor in (0, 1):
-                return bool(valor)
-            return None
-        if isinstance(valor, (float, np.floating)):
-            if valor in (0.0, 1.0):
-                return bool(int(valor))
-            return None
+        if isinstance(valor, (int, np.integer)) and valor in (0, 1):
+            return bool(valor)
+        if isinstance(valor, (float, np.floating)) and valor in (0.0, 1.0):
+            return bool(int(valor))
         texto = str(valor).strip().lower()
         if texto in _VALORES_VERDADERO:
             return True
@@ -110,22 +146,22 @@ def coercer_serie_booleana(serie: pd.Series) -> pd.Series:
 def coercer_serie_numerica(serie: pd.Series) -> pd.Series:
     """Convierte valores numericos (incluyendo cadenas con simbolo monetario) a float/NaN."""
 
-    def _limpiar_num(valor: Any) -> Any:
-        if _es_nulo_escalar(valor):
+    def _limpiar(valor: Any) -> Any:
+        if es_nulo_escalar(valor):
             return np.nan
         if isinstance(valor, (int, float, np.number)) and not isinstance(valor, (bool, np.bool_)):
             return valor
         texto = _PATRON_MONEDA.sub("", str(valor).strip())
         if re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", texto):
-            texto = texto.replace(",", "")
-        elif re.fullmatch(r"-?\d+,\d{1,2}", texto):
-            texto = texto.replace(",", ".")
+            return texto.replace(",", "")
+        if re.fullmatch(r"-?\d+,\d{1,2}", texto):
+            return texto.replace(",", ".")
         return texto
 
-    return pd.to_numeric(serie.map(_limpiar_num), errors="coerce")
+    return pd.to_numeric(serie.map(_limpiar), errors="coerce")
 
 
-def _parsear_serie_fechas_aux(serie: pd.Series, solo_fecha: bool = False) -> pd.Series:
+def _parsear_fechas_aux(serie: pd.Series, solo_fecha: bool = False) -> pd.Series:
     return pd.Series(
         [parsear_valor_fecha(v, solo_fecha=solo_fecha)[0] for v in serie],
         index=serie.index,
@@ -137,9 +173,7 @@ def _moda_valida(serie: pd.Series, permitidos: tuple[str, ...] | None = None, re
     validos = serie.dropna().astype(str).str.strip()
     if permitidos is not None:
         validos = validos[validos.isin(permitidos)]
-    if not validos.empty:
-        return str(validos.mode().iloc[0])
-    return respaldo
+    return str(validos.mode().iloc[0]) if not validos.empty else respaldo
 
 
 def _registrar_imputacion(resumen: ResumenNulosTabla, columna: str, cantidad: int) -> None:
@@ -149,34 +183,30 @@ def _registrar_imputacion(resumen: ResumenNulosTabla, columna: str, cantidad: in
         )
 
 
-def _descartar_filas(
-    df: pd.DataFrame,
-    mascara_descartar: pd.Series,
-    motivo: str,
-    resumen: ResumenNulosTabla,
-    descartados: list[pd.DataFrame],
-) -> pd.DataFrame:
-    if not mascara_descartar.any():
-        return df
-    eliminadas = df.loc[mascara_descartar].copy()
-    eliminadas["_motivo_descarte"] = motivo
-    descartados.append(eliminadas)
-    resumen.filas_descartadas += int(mascara_descartar.sum())
-    return df.loc[~mascara_descartar].copy()
+def _imputar_constante(
+    df: pd.DataFrame, columna: str, valor: Any, resumen: ResumenNulosTabla
+) -> None:
+    if columna in df.columns:
+        nulos = df[columna].isna()
+        if nulos.any():
+            df.loc[nulos, columna] = valor
+            _registrar_imputacion(resumen, columna, int(nulos.sum()))
 
 
-def _normalizar_categorico(serie: pd.Series, mapa: Mapping[str, str], permitidos: tuple[str, ...]) -> pd.Series:
-    def _conv(valor: Any) -> str | None:
-        if _es_nulo_escalar(valor):
-            return None
-        clave = _quitar_acentos_basico(str(valor).strip().lower())
-        if clave in mapa:
-            return mapa[clave]
-        if clave in permitidos:
-            return clave
-        return None
+def _normalizar_categoricos_tabla(df: pd.DataFrame, nombre_tabla: str) -> None:
+    for (tabla, col), (mapa, permitidos) in _MAPAS_CATEGORICOS.items():
+        if tabla != nombre_tabla or col not in df.columns:
+            continue
 
-    return serie.map(_conv)
+        def _conv(valor: Any, m: Mapping[str, str] = mapa, p: tuple[str, ...] = permitidos) -> str | None:
+            if es_nulo_escalar(valor):
+                return None
+            clave = quitar_acentos(str(valor).strip().lower())
+            if clave in m:
+                return m[clave]
+            return clave if clave in p else None
+
+        df[col] = df[col].map(_conv)
 
 
 def _aplicar_tipos_basicos(df: pd.DataFrame, nombre_tabla: str) -> pd.DataFrame:
@@ -184,10 +214,7 @@ def _aplicar_tipos_basicos(df: pd.DataFrame, nombre_tabla: str) -> pd.DataFrame:
     if definicion is None:
         return df
     salida = df.copy()
-    for col in definicion.columnas_enteras:
-        if col in salida.columns:
-            salida[col] = coercer_serie_numerica(salida[col])
-    for col in definicion.columnas_decimales:
+    for col in definicion.columnas_enteras + definicion.columnas_decimales:
         if col in salida.columns:
             salida[col] = coercer_serie_numerica(salida[col])
     for col in definicion.columnas_booleanas:
@@ -196,80 +223,21 @@ def _aplicar_tipos_basicos(df: pd.DataFrame, nombre_tabla: str) -> pd.DataFrame:
     return salida
 
 
-def _convertir_enteros_nullable(df: pd.DataFrame, nombre_tabla: str) -> pd.DataFrame:
-    definicion = DEFINICION_TABLAS.get(nombre_tabla)
-    if definicion is None:
-        return df
-    salida = df.copy()
-    for col in definicion.columnas_enteras:
-        if col not in salida.columns:
-            continue
-        numerica = pd.to_numeric(salida[col], errors="coerce")
-        es_entero_valido = numerica.isna() | (np.floor(numerica) == numerica)
-        if es_entero_valido.all():
-            salida[col] = numerica.astype("Int64")
-    return salida
-
-
-def _tratar_laboratorio(
-    df: pd.DataFrame, resumen: ResumenNulosTabla, descartados: list[pd.DataFrame]
+def _imputar_sucursal(
+    df: pd.DataFrame, tablas: Mapping[str, pd.DataFrame], resumen: ResumenNulosTabla
 ) -> pd.DataFrame:
-    if "tipo" in df.columns:
-        df["tipo"] = _normalizar_categorico(
-            df["tipo"],
-            {"marca": "marca", "generico": "generico", "gen": "generico"},
-            ("marca", "generico"),
-        )
-        nulos_tipo = df["tipo"].isna()
-        if nulos_tipo.any():
-            valor = _moda_valida(df["tipo"], ("marca", "generico"), respaldo="generico")
-            df.loc[nulos_tipo, "tipo"] = valor
-            _registrar_imputacion(resumen, "tipo", int(nulos_tipo.sum()))
-
-    obligatorias = [c for c in ("laboratorio_id", "nombre") if c in df.columns]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_laboratorio",
-            resumen,
-            descartados,
-        )
-    return df
-
-
-def _tratar_sucursal(
-    df: pd.DataFrame,
-    tablas: Mapping[str, pd.DataFrame],
-    resumen: ResumenNulosTabla,
-    descartados: list[pd.DataFrame],
-) -> pd.DataFrame:
-    if "estado" in df.columns:
-        df["estado"] = _normalizar_categorico(
-            df["estado"],
-            {"abierta": "abierta", "activa": "abierta", "cerrada": "cerrada", "inactiva": "cerrada"},
-            ("abierta", "cerrada"),
-        )
-        nulos_estado = df["estado"].isna()
-        if nulos_estado.any():
-            df.loc[nulos_estado, "estado"] = "abierta"
-            _registrar_imputacion(resumen, "estado", int(nulos_estado.sum()))
-
-    if "region" in df.columns:
-        nulos_region = df["region"].isna()
-        if nulos_region.any():
-            df.loc[nulos_region, "region"] = _moda_valida(df["region"], respaldo="Sin especificar")
-            _registrar_imputacion(resumen, "region", int(nulos_region.sum()))
+    _imputar_constante(df, "estado", "abierta", resumen)
+    if "region" in df.columns and df["region"].isna().any():
+        _imputar_constante(df, "region", _moda_valida(df["region"], respaldo="Sin especificar"), resumen)
 
     if "fecha_apertura" in df.columns and df["fecha_apertura"].isna().any() and "sucursal_id" in df.columns:
-        fechas_min: dict[Any, Any] = {}
+        fechas_min: dict[Any, pd.Timestamp] = {}
         for tabla_ref, col_fecha in (("venta", "fecha"), ("inventario", "fecha")):
             if tabla_ref in tablas and {"sucursal_id", col_fecha}.issubset(tablas[tabla_ref].columns):
-                ref_df = tablas[tabla_ref][["sucursal_id", col_fecha]].dropna()
-                if not ref_df.empty:
-                    fechas_parseadas = _parsear_serie_fechas_aux(ref_df[col_fecha], solo_fecha=False)
-                    ref_df = ref_df.assign(_f=fechas_parseadas).dropna(subset=["_f"])
-                    for suc_id, min_f in ref_df.groupby("sucursal_id")["_f"].min().items():
+                ref = tablas[tabla_ref][["sucursal_id", col_fecha]].dropna()
+                if not ref.empty:
+                    ref = ref.assign(_f=_parsear_fechas_aux(ref[col_fecha])).dropna(subset=["_f"])
+                    for suc_id, min_f in ref.groupby("sucursal_id")["_f"].min().items():
                         if suc_id not in fechas_min or min_f < fechas_min[suc_id]:
                             fechas_min[suc_id] = min_f
         imputadas = 0
@@ -279,61 +247,31 @@ def _tratar_sucursal(
                 df.at[idx, "fecha_apertura"] = fechas_min[suc_id].strftime("%Y-%m-%d")
                 imputadas += 1
         _registrar_imputacion(resumen, "fecha_apertura", imputadas)
-
-    obligatorias = [c for c in ("sucursal_id", "nombre", "fecha_apertura") if c in df.columns]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_sucursal",
-            resumen,
-            descartados,
-        )
     return df
 
 
-def _tratar_producto(
-    df: pd.DataFrame,
-    tablas: Mapping[str, pd.DataFrame],
-    resumen: ResumenNulosTabla,
-    descartados: list[pd.DataFrame],
+def _imputar_producto(
+    df: pd.DataFrame, tablas: Mapping[str, pd.DataFrame], resumen: ResumenNulosTabla
 ) -> pd.DataFrame:
-    if "principio_activo" in df.columns:
-        nulos = df["principio_activo"].isna()
-        if nulos.any():
-            df.loc[nulos, "principio_activo"] = "no aplica"
-            _registrar_imputacion(resumen, "principio_activo", int(nulos.sum()))
+    _imputar_constante(df, "principio_activo", "no aplica", resumen)
+    _imputar_constante(df, "presentacion", "sin especificar", resumen)
+    _imputar_constante(df, "requiere_receta", False, resumen)
 
-    if "presentacion" in df.columns:
-        nulos = df["presentacion"].isna()
-        if nulos.any():
-            df.loc[nulos, "presentacion"] = "sin especificar"
-            _registrar_imputacion(resumen, "presentacion", int(nulos.sum()))
-
-    if "categoria" in df.columns:
+    if "categoria" in df.columns and df["categoria"].isna().any():
+        mapa_princ: dict[str, str] = {}
+        if "principio_activo" in df.columns:
+            validos = df.dropna(subset=["categoria", "principio_activo"])
+            for princ, grupo in validos.groupby("principio_activo"):
+                if str(princ).lower() != "no aplica":
+                    mapa_princ[str(princ)] = str(grupo["categoria"].mode().iloc[0])
         nulos = df["categoria"].isna()
-        if nulos.any():
-            imputadas = 0
-            mapa_principio: dict[str, str] = {}
-            if "principio_activo" in df.columns:
-                validos = df.dropna(subset=["categoria", "principio_activo"])
-                for princ, grupo in validos.groupby("principio_activo"):
-                    if str(princ).lower() != "no aplica":
-                        mapa_principio[str(princ)] = str(grupo["categoria"].mode().iloc[0])
-            for idx in df.index[nulos]:
-                princ = str(df.at[idx, "principio_activo"]) if "principio_activo" in df.columns else ""
-                df.at[idx, "categoria"] = mapa_principio.get(princ, "sin categoria")
-                imputadas += 1
-            _registrar_imputacion(resumen, "categoria", imputadas)
-
-    if "requiere_receta" in df.columns:
-        nulos = df["requiere_receta"].isna()
-        if nulos.any():
-            df.loc[nulos, "requiere_receta"] = False
-            _registrar_imputacion(resumen, "requiere_receta", int(nulos.sum()))
+        for idx in df.index[nulos]:
+            princ = str(df.at[idx, "principio_activo"]) if "principio_activo" in df.columns else ""
+            df.at[idx, "categoria"] = mapa_princ.get(princ, "sin categoria")
+        _registrar_imputacion(resumen, "categoria", int(nulos.sum()))
 
     if "precio_venta" in df.columns and df["precio_venta"].isna().any():
-        precios_detalle: dict[Any, float] = {}
+        precios_det: dict[Any, float] = {}
         if "detalle_venta" in tablas and {"producto_id", "precio_unitario"}.issubset(
             tablas["detalle_venta"].columns
         ):
@@ -341,112 +279,62 @@ def _tratar_producto(
             det["precio_unitario"] = coercer_serie_numerica(det["precio_unitario"])
             det = det[(det["precio_unitario"] > 0) & det["producto_id"].notna()]
             if not det.empty:
-                precios_detalle = det.groupby("producto_id")["precio_unitario"].median().to_dict()
+                precios_det = det.groupby("producto_id")["precio_unitario"].median().to_dict()
 
-        validos_precio = df[df["precio_venta"] > 0]
-        mediana_cat = (
-            validos_precio.groupby("categoria")["precio_venta"].median().to_dict()
-            if "categoria" in df.columns and not validos_precio.empty
+        validos = df[df["precio_venta"] > 0]
+        med_cat = (
+            validos.groupby("categoria")["precio_venta"].median().to_dict()
+            if "categoria" in df.columns and not validos.empty
             else {}
         )
-        mediana_global = (
-            float(validos_precio["precio_venta"].median()) if not validos_precio.empty else np.nan
-        )
-
+        med_global = float(validos["precio_venta"].median()) if not validos.empty else np.nan
         imputadas = 0
         for idx in df.index[df["precio_venta"].isna()]:
-            prod_id = df.at[idx, "producto_id"] if "producto_id" in df.columns else None
+            pid = df.at[idx, "producto_id"] if "producto_id" in df.columns else None
             cat = df.at[idx, "categoria"] if "categoria" in df.columns else None
-            candidato = precios_detalle.get(prod_id)
-            if candidato is None or pd.isna(candidato):
-                candidato = mediana_cat.get(cat)
-            if candidato is None or pd.isna(candidato):
-                candidato = mediana_global
-            if candidato is not None and not pd.isna(candidato) and float(candidato) > 0:
-                df.at[idx, "precio_venta"] = round(float(candidato), 2)
+            cand = precios_det.get(pid) or med_cat.get(cat) or med_global
+            if cand is not None and not pd.isna(cand) and float(cand) > 0:
+                df.at[idx, "precio_venta"] = round(float(cand), 2)
                 imputadas += 1
         _registrar_imputacion(resumen, "precio_venta", imputadas)
 
     if "costo" in df.columns and df["costo"].isna().any():
-        validos_ratio = df[(df["costo"] > 0) & (df["precio_venta"] > 0)].copy()
+        validos_r = df[(df["costo"] > 0) & (df["precio_venta"] > 0)].copy()
         ratio_cat: dict[Any, float] = {}
         ratio_global = np.nan
-        if not validos_ratio.empty:
-            validos_ratio["_ratio"] = validos_ratio["costo"] / validos_ratio["precio_venta"]
-            if "categoria" in validos_ratio.columns:
-                ratio_cat = validos_ratio.groupby("categoria")["_ratio"].median().to_dict()
-            ratio_global = float(validos_ratio["_ratio"].median())
-
-        mediana_costo_global = (
-            float(df.loc[df["costo"] > 0, "costo"].median())
-            if (df["costo"] > 0).any()
-            else np.nan
+        if not validos_r.empty:
+            validos_r["_r"] = validos_r["costo"] / validos_r["precio_venta"]
+            if "categoria" in validos_r.columns:
+                ratio_cat = validos_r.groupby("categoria")["_r"].median().to_dict()
+            ratio_global = float(validos_r["_r"].median())
+        med_costo = (
+            float(df.loc[df["costo"] > 0, "costo"].median()) if (df["costo"] > 0).any() else np.nan
         )
-
         imputadas = 0
         for idx in df.index[df["costo"].isna()]:
             precio = df.at[idx, "precio_venta"] if "precio_venta" in df.columns else np.nan
             cat = df.at[idx, "categoria"] if "categoria" in df.columns else None
             ratio = ratio_cat.get(cat, ratio_global)
-            candidato = np.nan
-            if not pd.isna(precio) and float(precio) > 0 and not pd.isna(ratio) and float(ratio) > 0:
-                candidato = round(float(precio) * float(ratio), 2)
-            elif not pd.isna(mediana_costo_global) and mediana_costo_global > 0:
-                candidato = round(mediana_costo_global, 2)
-            if not pd.isna(candidato) and candidato > 0:
-                df.at[idx, "costo"] = candidato
+            cand = (
+                round(float(precio) * float(ratio), 2)
+                if not pd.isna(precio) and float(precio) > 0 and not pd.isna(ratio) and float(ratio) > 0
+                else (round(med_costo, 2) if not pd.isna(med_costo) and med_costo > 0 else np.nan)
+            )
+            if not pd.isna(cand) and cand > 0:
+                df.at[idx, "costo"] = cand
                 imputadas += 1
         _registrar_imputacion(resumen, "costo", imputadas)
-
-    obligatorias = [
-        c
-        for c in ("producto_id", "nombre", "laboratorio_id", "precio_venta", "costo")
-        if c in df.columns
-    ]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_producto",
-            resumen,
-            descartados,
-        )
     return df
 
 
-def _tratar_cliente(
-    df: pd.DataFrame,
-    tablas: Mapping[str, pd.DataFrame],
-    resumen: ResumenNulosTabla,
-    descartados: list[pd.DataFrame],
+def _imputar_cliente(
+    df: pd.DataFrame, tablas: Mapping[str, pd.DataFrame], resumen: ResumenNulosTabla
 ) -> pd.DataFrame:
-    if "genero" in df.columns:
-        df["genero"] = _normalizar_categorico(
-            df["genero"],
-            {
-                "f": "F",
-                "femenino": "F",
-                "mujer": "F",
-                "m": "M",
-                "masculino": "M",
-                "hombre": "M",
-                "o": "O",
-                "otro": "O",
-            },
-            ("F", "M", "O"),
-        )
-
-    if "afiliado_lealtad" in df.columns:
-        nulos = df["afiliado_lealtad"].isna()
-        if nulos.any():
-            df.loc[nulos, "afiliado_lealtad"] = False
-            _registrar_imputacion(resumen, "afiliado_lealtad", int(nulos.sum()))
-
+    _imputar_constante(df, "afiliado_lealtad", False, resumen)
     if "correo" in df.columns:
         df["correo"] = df["correo"].map(
-            lambda v: None if _es_nulo_escalar(v) else str(v).strip().lower()
+            lambda v: None if es_nulo_escalar(v) else str(v).strip().lower()
         )
-
     if "fecha_registro" in df.columns and df["fecha_registro"].isna().any():
         primera_venta: dict[Any, pd.Timestamp] = {}
         if "venta" in tablas and {"cliente_id", "fecha"}.issubset(tablas["venta"].columns):
@@ -454,80 +342,52 @@ def _tratar_cliente(
             if not v_ref.empty:
                 v_ref = v_ref.assign(
                     _cid=coercer_serie_numerica(v_ref["cliente_id"]),
-                    _f=_parsear_serie_fechas_aux(v_ref["fecha"], solo_fecha=False),
+                    _f=_parsear_fechas_aux(v_ref["fecha"]),
                 ).dropna(subset=["_cid", "_f"])
                 primera_venta = v_ref.groupby("_cid")["_f"].min().to_dict()
-
         imputadas = 0
         for idx in df.index[df["fecha_registro"].isna()]:
             cid = df.at[idx, "cliente_id"] if "cliente_id" in df.columns else None
-            candidata = primera_venta.get(cid)
-            if candidata is not None and not pd.isna(candidata):
-                if "fecha_nacimiento" in df.columns and not _es_nulo_escalar(
-                    df.at[idx, "fecha_nacimiento"]
-                ):
+            cand = primera_venta.get(cid)
+            if cand is not None and not pd.isna(cand):
+                if "fecha_nacimiento" in df.columns and not es_nulo_escalar(df.at[idx, "fecha_nacimiento"]):
                     nac, _, _ = parsear_valor_fecha(df.at[idx, "fecha_nacimiento"], solo_fecha=True)
-                    if nac is not None and candidata < nac:
-                        candidata = nac
-                df.at[idx, "fecha_registro"] = candidata.strftime("%Y-%m-%d")
+                    if nac is not None and cand < nac:
+                        cand = nac
+                df.at[idx, "fecha_registro"] = cand.strftime("%Y-%m-%d")
                 imputadas += 1
         _registrar_imputacion(resumen, "fecha_registro", imputadas)
-
-    obligatorias = [c for c in ("cliente_id", "nombre", "fecha_registro") if c in df.columns]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_cliente",
-            resumen,
-            descartados,
-        )
     return df
 
 
-def _tratar_inventario(
-    df: pd.DataFrame, resumen: ResumenNulosTabla, descartados: list[pd.DataFrame]
-) -> pd.DataFrame:
-    obligatorias_base = [
-        c for c in ("inventario_id", "producto_id", "sucursal_id", "fecha") if c in df.columns
-    ]
-    if obligatorias_base:
-        df = _descartar_filas(
-            df,
-            df[obligatorias_base].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_inventario",
-            resumen,
-            descartados,
-        )
-
-    if "existencias" in df.columns and df["existencias"].isna().any():
-        nulos_antes = int(df["existencias"].isna().sum())
-        if {"producto_id", "sucursal_id", "fecha"}.issubset(df.columns):
-            df = df.copy()
-            df["_fecha_ord"] = _parsear_serie_fechas_aux(df["fecha"], solo_fecha=True)
-            df = df.sort_values(["producto_id", "sucursal_id", "_fecha_ord"], kind="mergesort")
-            # Imputacion estrictamente causal (solo observaciones pasadas) para evitar fuga futura
-            df["existencias"] = df.groupby(["producto_id", "sucursal_id"])["existencias"].ffill()
-            df = df.drop(columns=["_fecha_ord"])
-        nulos_despues = int(df["existencias"].isna().sum())
-        _registrar_imputacion(resumen, "existencias", nulos_antes - nulos_despues)
-        df = _descartar_filas(
-            df,
-            df["existencias"].isna(),
-            "existencias_sin_historial_previo",
-            resumen,
-            descartados,
-        )
-        df["existencias"] = df["existencias"].round().clip(lower=0)
-
-    return df
-
-
-def _tratar_abastecimiento(
+def _imputar_serie_causal(
     df: pd.DataFrame,
-    tablas: Mapping[str, pd.DataFrame],
+    columnas_grupo: list[str],
+    columna_fecha: str,
+    columna_valor: str,
     resumen: ResumenNulosTabla,
-    descartados: list[pd.DataFrame],
+) -> pd.DataFrame:
+    """Imputa nulos en series temporales usando solo observaciones pasadas (.ffill())."""
+    if columna_valor not in df.columns or not df[columna_valor].isna().any():
+        return df
+    nulos_antes = int(df[columna_valor].isna().sum())
+    if set(columnas_grupo + [columna_fecha]).issubset(df.columns):
+        df = df.copy()
+        df["_f_ord"] = _parsear_fechas_aux(df[columna_fecha], solo_fecha=True)
+        df = df.sort_values(columnas_grupo + ["_f_ord"], kind="mergesort")
+        df[columna_valor] = df.groupby(columnas_grupo)[columna_valor].ffill()
+        df = df.drop(columns=["_f_ord"])
+    nulos_despues = int(df[columna_valor].isna().sum())
+    _registrar_imputacion(resumen, columna_valor, nulos_antes - nulos_despues)
+    if df[columna_valor].notna().any():
+        df.loc[df[columna_valor].notna(), columna_valor] = (
+            df.loc[df[columna_valor].notna(), columna_valor].round().clip(lower=0)
+        )
+    return df
+
+
+def _imputar_abastecimiento(
+    df: pd.DataFrame, tablas: Mapping[str, pd.DataFrame], resumen: ResumenNulosTabla
 ) -> pd.DataFrame:
     if (
         "laboratorio_id" in df.columns
@@ -551,138 +411,69 @@ def _tratar_abastecimiento(
                 imputadas += 1
         _registrar_imputacion(resumen, "laboratorio_id", imputadas)
 
-    if "estado" in df.columns:
-        df["estado"] = _normalizar_categorico(
-            df["estado"],
-            {
-                "entregado": "entregado",
-                "completo": "entregado",
-                "parcial": "parcial",
-                "no_surtido": "no_surtido",
-                "no surtido": "no_surtido",
-                "cancelado": "no_surtido",
-            },
-            ("entregado", "parcial", "no_surtido"),
-        )
-        nulos_estado = df["estado"].isna()
-        if nulos_estado.any():
-            imputadas = 0
-            for idx in df.index[nulos_estado]:
-                ped = df.at[idx, "cantidad_pedida"] if "cantidad_pedida" in df.columns else np.nan
-                ent = (
-                    df.at[idx, "cantidad_entregada"]
-                    if "cantidad_entregada" in df.columns
-                    else np.nan
-                )
-                f_ent = df.at[idx, "fecha_entrega"] if "fecha_entrega" in df.columns else None
-                if not pd.isna(ent):
-                    if float(ent) <= 0:
-                        df.at[idx, "estado"] = "no_surtido"
-                    elif not pd.isna(ped) and float(ent) >= float(ped):
-                        df.at[idx, "estado"] = "entregado"
-                    else:
-                        df.at[idx, "estado"] = "parcial"
-                elif _es_nulo_escalar(f_ent):
+    if "estado" in df.columns and df["estado"].isna().any():
+        imputadas = 0
+        for idx in df.index[df["estado"].isna()]:
+            ped = df.at[idx, "cantidad_pedida"] if "cantidad_pedida" in df.columns else np.nan
+            ent = df.at[idx, "cantidad_entregada"] if "cantidad_entregada" in df.columns else np.nan
+            f_ent = df.at[idx, "fecha_entrega"] if "fecha_entrega" in df.columns else None
+            if not pd.isna(ent):
+                if float(ent) <= 0:
                     df.at[idx, "estado"] = "no_surtido"
-                else:
+                elif not pd.isna(ped) and float(ent) >= float(ped):
                     df.at[idx, "estado"] = "entregado"
-                imputadas += 1
-            _registrar_imputacion(resumen, "estado", imputadas)
+                else:
+                    df.at[idx, "estado"] = "parcial"
+            else:
+                df.at[idx, "estado"] = "no_surtido" if es_nulo_escalar(f_ent) else "entregado"
+            imputadas += 1
+        _registrar_imputacion(resumen, "estado", imputadas)
 
     if "cantidad_entregada" in df.columns and df["cantidad_entregada"].isna().any():
         imputadas = 0
         for idx in df.index[df["cantidad_entregada"].isna()]:
             est = df.at[idx, "estado"] if "estado" in df.columns else None
             ped = df.at[idx, "cantidad_pedida"] if "cantidad_pedida" in df.columns else np.nan
-            if est == "entregado" and not pd.isna(ped) and float(ped) > 0:
-                df.at[idx, "cantidad_entregada"] = float(ped)
-            else:
-                df.at[idx, "cantidad_entregada"] = 0.0
+            df.at[idx, "cantidad_entregada"] = (
+                float(ped) if est == "entregado" and not pd.isna(ped) and float(ped) > 0 else 0.0
+            )
             imputadas += 1
         _registrar_imputacion(resumen, "cantidad_entregada", imputadas)
-
-    obligatorias = [
-        c
-        for c in (
-            "abastecimiento_id",
-            "laboratorio_id",
-            "producto_id",
-            "sucursal_id",
-            "fecha_pedido",
-            "cantidad_pedida",
-            "cantidad_entregada",
-            "estado",
-        )
-        if c in df.columns
-    ]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_abastecimiento",
-            resumen,
-            descartados,
-        )
     return df
 
 
-def _tratar_venta(
-    df: pd.DataFrame,
-    tablas: Mapping[str, pd.DataFrame],
-    resumen: ResumenNulosTabla,
-    descartados: list[pd.DataFrame],
+def _imputar_venta(
+    df: pd.DataFrame, tablas: Mapping[str, pd.DataFrame], resumen: ResumenNulosTabla
 ) -> pd.DataFrame:
     if "total" in df.columns and df["total"].isna().any():
-        totales_calculados: dict[Any, float] = {}
-        if "detalle_venta" in tablas and {
-            "venta_id",
-            "cantidad",
-            "precio_unitario",
-        }.issubset(tablas["detalle_venta"].columns):
+        totales_calc: dict[Any, float] = {}
+        if "detalle_venta" in tablas and {"venta_id", "cantidad", "precio_unitario"}.issubset(
+            tablas["detalle_venta"].columns
+        ):
             det = tablas["detalle_venta"].copy()
             det["cantidad"] = coercer_serie_numerica(det["cantidad"])
             det["precio_unitario"] = coercer_serie_numerica(det["precio_unitario"])
-            if "descuento" in det.columns:
-                det["descuento"] = coercer_serie_numerica(det["descuento"]).fillna(0.0)
-            else:
-                det["descuento"] = 0.0
+            det["descuento"] = (
+                coercer_serie_numerica(det["descuento"]).fillna(0.0)
+                if "descuento" in det.columns
+                else 0.0
+            )
             det = det.dropna(subset=["venta_id", "cantidad", "precio_unitario"])
             if not det.empty:
-                det["_sub"] = (
-                    det["cantidad"] * det["precio_unitario"] * (1.0 - det["descuento"] / 100.0)
-                )
-                totales_calculados = det.groupby("venta_id")["_sub"].sum().round(2).to_dict()
-
-        imputadas = 0
-        for idx in df.index[df["total"].isna()]:
+                det["_sub"] = det["cantidad"] * det["precio_unitario"] * (1.0 - det["descuento"] / 100.0)
+                totales_calc = det.groupby("venta_id")["_sub"].sum().round(2).to_dict()
+        nulos = df["total"].isna()
+        for idx in df.index[nulos]:
             vid = df.at[idx, "venta_id"] if "venta_id" in df.columns else None
-            df.at[idx, "total"] = totales_calculados.get(vid, 0.0)
-            imputadas += 1
-        _registrar_imputacion(resumen, "total", imputadas)
-
-    obligatorias = [c for c in ("venta_id", "fecha", "sucursal_id", "total") if c in df.columns]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_venta",
-            resumen,
-            descartados,
-        )
+            df.at[idx, "total"] = totales_calc.get(vid, 0.0)
+        _registrar_imputacion(resumen, "total", int(nulos.sum()))
     return df
 
 
-def _tratar_detalle_venta(
-    df: pd.DataFrame,
-    tablas: Mapping[str, pd.DataFrame],
-    resumen: ResumenNulosTabla,
-    descartados: list[pd.DataFrame],
+def _imputar_detalle_venta(
+    df: pd.DataFrame, tablas: Mapping[str, pd.DataFrame], resumen: ResumenNulosTabla
 ) -> pd.DataFrame:
-    if "descuento" in df.columns and df["descuento"].isna().any():
-        nulos = df["descuento"].isna()
-        df.loc[nulos, "descuento"] = 0.0
-        _registrar_imputacion(resumen, "descuento", int(nulos.sum()))
-
+    _imputar_constante(df, "descuento", 0.0, resumen)
     if (
         "precio_unitario" in df.columns
         and df["precio_unitario"].isna().any()
@@ -704,201 +495,6 @@ def _tratar_detalle_venta(
                 df.at[idx, "precio_unitario"] = round(float(mapa_precio[pid]), 2)
                 imputadas += 1
         _registrar_imputacion(resumen, "precio_unitario", imputadas)
-
-    obligatorias = [
-        c
-        for c in ("detalle_id", "venta_id", "producto_id", "cantidad", "precio_unitario", "descuento")
-        if c in df.columns
-    ]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_detalle_venta",
-            resumen,
-            descartados,
-        )
-    return df
-
-
-def _tratar_evento_sucursal(
-    df: pd.DataFrame, resumen: ResumenNulosTabla, descartados: list[pd.DataFrame]
-) -> pd.DataFrame:
-    if "tipo" in df.columns:
-        df["tipo"] = _normalizar_categorico(
-            df["tipo"],
-            {
-                "apertura": "apertura",
-                "cierre_temporal": "cierre_temporal",
-                "cierre temporal": "cierre_temporal",
-                "remodelacion": "remodelacion",
-                "cambio_horario": "cambio_horario",
-                "cambio horario": "cambio_horario",
-            },
-            ("apertura", "cierre_temporal", "remodelacion", "cambio_horario"),
-        )
-    obligatorias = [c for c in ("evento_id", "sucursal_id", "tipo", "fecha_inicio") if c in df.columns]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_evento_sucursal",
-            resumen,
-            descartados,
-        )
-    return df
-
-
-def _tratar_promocion(
-    df: pd.DataFrame, resumen: ResumenNulosTabla, descartados: list[pd.DataFrame]
-) -> pd.DataFrame:
-    obligatorias = [
-        c
-        for c in ("promocion_id", "nombre", "fecha_inicio", "fecha_fin", "descuento_pct")
-        if c in df.columns
-    ]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_promocion",
-            resumen,
-            descartados,
-        )
-    if {"producto_id", "categoria"}.issubset(df.columns):
-        sin_alcance = df["producto_id"].isna() & df["categoria"].isna()
-        df = _descartar_filas(
-            df,
-            sin_alcance,
-            "promocion_sin_producto_ni_categoria",
-            resumen,
-            descartados,
-        )
-    return df
-
-
-def _tratar_reporte_epidemiologico(
-    df: pd.DataFrame, resumen: ResumenNulosTabla, descartados: list[pd.DataFrame]
-) -> pd.DataFrame:
-    obligatorias_base = [
-        c for c in ("reporte_id", "region", "semana_inicio") if c in df.columns
-    ]
-    if obligatorias_base:
-        df = _descartar_filas(
-            df,
-            df[obligatorias_base].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_reporte_epidemiologico",
-            resumen,
-            descartados,
-        )
-
-    if "casos_ira" in df.columns and df["casos_ira"].isna().any():
-        nulos_antes = int(df["casos_ira"].isna().sum())
-        if {"region", "semana_inicio"}.issubset(df.columns):
-            df = df.copy()
-            df["_sem_ord"] = _parsear_serie_fechas_aux(df["semana_inicio"], solo_fecha=True)
-            df = df.sort_values(["region", "_sem_ord"], kind="mergesort")
-            # Imputacion estrictamente causal (solo semanas previas) para evitar fuga futura
-            df["casos_ira"] = df.groupby("region")["casos_ira"].ffill()
-            df = df.drop(columns=["_sem_ord"])
-        nulos_despues = int(df["casos_ira"].isna().sum())
-        _registrar_imputacion(resumen, "casos_ira", nulos_antes - nulos_despues)
-        df = _descartar_filas(
-            df,
-            df["casos_ira"].isna(),
-            "casos_ira_sin_historial_previo",
-            resumen,
-            descartados,
-        )
-        df["casos_ira"] = df["casos_ira"].round().clip(lower=0)
-    return df
-
-
-def _tratar_enfermedad(
-    df: pd.DataFrame, resumen: ResumenNulosTabla, descartados: list[pd.DataFrame]
-) -> pd.DataFrame:
-    if "origen" in df.columns:
-        df["origen"] = _normalizar_categorico(
-            df["origen"], {"comun": "comun", "ficticia": "ficticia"}, ("comun", "ficticia")
-        )
-        nulos = df["origen"].isna()
-        if nulos.any():
-            df.loc[nulos, "origen"] = _moda_valida(df["origen"], ("comun", "ficticia"), "comun")
-            _registrar_imputacion(resumen, "origen", int(nulos.sum()))
-
-    if "gravedad" in df.columns:
-        df["gravedad"] = _normalizar_categorico(
-            df["gravedad"],
-            {"leve": "leve", "moderada": "moderada", "grave": "grave"},
-            ("leve", "moderada", "grave"),
-        )
-        nulos = df["gravedad"].isna()
-        if nulos.any():
-            df.loc[nulos, "gravedad"] = _moda_valida(
-                df["gravedad"], ("leve", "moderada", "grave"), "moderada"
-            )
-            _registrar_imputacion(resumen, "gravedad", int(nulos.sum()))
-
-    obligatorias = [c for c in ("enfermedad_id", "nombre", "sintomas") if c in df.columns]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_enfermedad",
-            resumen,
-            descartados,
-        )
-    return df
-
-
-def _tratar_usuario_app(
-    df: pd.DataFrame, resumen: ResumenNulosTabla, descartados: list[pd.DataFrame]
-) -> pd.DataFrame:
-    if "rol" in df.columns:
-        df["rol"] = _normalizar_categorico(
-            df["rol"],
-            {"cliente": "cliente", "farmaceutico": "farmaceutico", "gerente": "gerente"},
-            ("cliente", "farmaceutico", "gerente"),
-        )
-    obligatorias = [
-        c for c in ("usuario_id", "usuario", "hash_contrasena", "rol") if c in df.columns
-    ]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            "nulo_en_columna_obligatoria_usuario_app",
-            resumen,
-            descartados,
-        )
-    if {"rol", "cliente_id", "sucursal_id"}.issubset(df.columns):
-        cliente_invalido = (df["rol"] == "cliente") != df["cliente_id"].notna()
-        farmaceutico_invalido = (df["rol"] == "farmaceutico") & df["sucursal_id"].isna()
-        df = _descartar_filas(
-            df,
-            cliente_invalido | farmaceutico_invalido,
-            "regla_rol_usuario_app_incumplida",
-            resumen,
-            descartados,
-        )
-    return df
-
-
-def _tratar_tabla_generica(
-    df: pd.DataFrame, nombre_tabla: str, resumen: ResumenNulosTabla, descartados: list[pd.DataFrame]
-) -> pd.DataFrame:
-    definicion = DEFINICION_TABLAS.get(nombre_tabla)
-    if definicion is None:
-        return df
-    obligatorias = [c for c in definicion.columnas_no_nulas if c in df.columns]
-    if obligatorias:
-        df = _descartar_filas(
-            df,
-            df[obligatorias].isna().any(axis=1),
-            f"nulo_en_columna_obligatoria_{nombre_tabla}",
-            resumen,
-            descartados,
-        )
     return df
 
 
@@ -906,15 +502,14 @@ def tratar_nulos_tablas(
     tablas: Mapping[str, pd.DataFrame],
     configuracion: ConfiguracionLimpieza | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, ResumenNulosTabla], dict[str, pd.DataFrame]]:
-    """Detecta valores nulos y aplica reglas justificadas de imputacion o descarte por tabla."""
+    """Detecta valores nulos y aplica reglas justificadas de imputacion causal o descarte."""
     _ = configuracion or ConfiguracionLimpieza()
     trabajo = copiar_tablas(tablas)
     resumenes: dict[str, ResumenNulosTabla] = {}
     descartados_totales: dict[str, pd.DataFrame] = {}
 
     for nombre in list(trabajo.keys()):
-        df = normalizar_sentinelas_nulos(trabajo[nombre])
-        df = _aplicar_tipos_basicos(df, nombre)
+        df = _aplicar_tipos_basicos(normalizar_sentinelas_nulos(trabajo[nombre]), nombre)
         nulos_col = {col: int(df[col].isna().sum()) for col in df.columns if df[col].isna().any()}
         resumenes[nombre] = ResumenNulosTabla(nulos_detectados_por_columna=nulos_col)
         trabajo[nombre] = df
@@ -927,37 +522,69 @@ def tratar_nulos_tablas(
         df = trabajo[nombre]
         resumen = resumenes[nombre]
         lista_desc: list[pd.DataFrame] = []
+        _normalizar_categoricos_tabla(df, nombre)
 
         if nombre == "laboratorio":
-            df = _tratar_laboratorio(df, resumen, lista_desc)
+            if "tipo" in df.columns and df["tipo"].isna().any():
+                _imputar_constante(
+                    df, "tipo", _moda_valida(df["tipo"], ("marca", "generico"), "generico"), resumen
+                )
         elif nombre == "sucursal":
-            df = _tratar_sucursal(df, trabajo, resumen, lista_desc)
+            df = _imputar_sucursal(df, trabajo, resumen)
         elif nombre == "producto":
-            df = _tratar_producto(df, trabajo, resumen, lista_desc)
+            df = _imputar_producto(df, trabajo, resumen)
         elif nombre == "cliente":
-            df = _tratar_cliente(df, trabajo, resumen, lista_desc)
+            df = _imputar_cliente(df, trabajo, resumen)
         elif nombre == "inventario":
-            df = _tratar_inventario(df, resumen, lista_desc)
+            df = _imputar_serie_causal(df, ["producto_id", "sucursal_id"], "fecha", "existencias", resumen)
         elif nombre == "abastecimiento":
-            df = _tratar_abastecimiento(df, trabajo, resumen, lista_desc)
+            df = _imputar_abastecimiento(df, trabajo, resumen)
         elif nombre == "venta":
-            df = _tratar_venta(df, trabajo, resumen, lista_desc)
+            df = _imputar_venta(df, trabajo, resumen)
         elif nombre == "detalle_venta":
-            df = _tratar_detalle_venta(df, trabajo, resumen, lista_desc)
-        elif nombre == "evento_sucursal":
-            df = _tratar_evento_sucursal(df, resumen, lista_desc)
-        elif nombre == "promocion":
-            df = _tratar_promocion(df, resumen, lista_desc)
+            df = _imputar_detalle_venta(df, trabajo, resumen)
         elif nombre == "reporte_epidemiologico":
-            df = _tratar_reporte_epidemiologico(df, resumen, lista_desc)
+            df = _imputar_serie_causal(df, ["region"], "semana_inicio", "casos_ira", resumen)
         elif nombre == "enfermedad":
-            df = _tratar_enfermedad(df, resumen, lista_desc)
-        elif nombre == "usuario_app":
-            df = _tratar_usuario_app(df, resumen, lista_desc)
-        else:
-            df = _tratar_tabla_generica(df, nombre, resumen, lista_desc)
+            if "origen" in df.columns and df["origen"].isna().any():
+                _imputar_constante(
+                    df, "origen", _moda_valida(df["origen"], ("comun", "ficticia"), "comun"), resumen
+                )
+            if "gravedad" in df.columns and df["gravedad"].isna().any():
+                _imputar_constante(
+                    df,
+                    "gravedad",
+                    _moda_valida(df["gravedad"], ("leve", "moderada", "grave"), "moderada"),
+                    resumen,
+                )
 
-        df = _convertir_enteros_nullable(df, nombre)
+        # Validaciones CHECK dependientes de nulidad definidas en el esquema oficial
+        if nombre == "promocion" and {"producto_id", "categoria"}.issubset(df.columns):
+            df, n = descartar_filas(
+                df, df["producto_id"].isna() & df["categoria"].isna(), "promocion_sin_producto_ni_categoria", lista_desc
+            )
+            resumen.filas_descartadas += n
+        elif nombre == "usuario_app" and {"rol", "cliente_id", "sucursal_id"}.issubset(df.columns):
+            invalido = ((df["rol"] == "cliente") != df["cliente_id"].notna()) | (
+                (df["rol"] == "farmaceutico") & df["sucursal_id"].isna()
+            )
+            df, n = descartar_filas(df, invalido, "regla_rol_usuario_app_incumplida", lista_desc)
+            resumen.filas_descartadas += n
+
+        # Descarte unificado de filas con nulos restantes en columnas NOT NULL del esquema
+        definicion = DEFINICION_TABLAS.get(nombre)
+        if definicion is not None:
+            obligatorias = [c for c in definicion.columnas_no_nulas if c in df.columns]
+            if obligatorias:
+                df, n = descartar_filas(
+                    df,
+                    df[obligatorias].isna().any(axis=1),
+                    f"nulo_en_columna_obligatoria_{nombre}",
+                    lista_desc,
+                )
+                resumen.filas_descartadas += n
+
+        df = convertir_enteros_nullable(df, nombre)
         resumen.nulos_permitidos_conservados = int(df.isna().sum().sum())
         trabajo[nombre] = df.reset_index(drop=True)
         if lista_desc:

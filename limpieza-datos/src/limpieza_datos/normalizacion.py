@@ -10,9 +10,9 @@ from typing import Any, Mapping
 
 import pandas as pd
 
+from limpieza_datos._utilidades import quitar_acentos, remapar_llaves_foraneas
 from limpieza_datos.cargadores import copiar_tablas
 from limpieza_datos.configuracion import ConfiguracionLimpieza
-from limpieza_datos.esquema import DEFINICION_TABLAS
 
 _SUFIJOS_LEGALES = (
     "s a de c v",
@@ -68,9 +68,7 @@ def limpiar_espacios_unicode(texto: Any) -> Any:
 
 def clave_canonica_texto(texto: str) -> str:
     """Construye una clave comparable sin acentos, mayusculas ni puntuacion."""
-    descompuesto = unicodedata.normalize("NFKD", texto)
-    sin_acentos = "".join(c for c in descompuesto if not unicodedata.combining(c))
-    sin_punt = _PATRON_NO_ALNUM.sub(" ", sin_acentos.lower())
+    sin_punt = _PATRON_NO_ALNUM.sub(" ", quitar_acentos(texto).lower())
     return _PATRON_ESPACIOS.sub(" ", sin_punt).strip()
 
 
@@ -183,29 +181,6 @@ def _construir_mapa_equivalencias(equivalencias: Mapping[str, str], es_laborator
     return mapa
 
 
-def _remapar_foraneas_tabla(
-    tablas: dict[str, pd.DataFrame],
-    tabla_padre: str,
-    mapeo_ids: Mapping[int, int],
-) -> None:
-    if not mapeo_ids:
-        return
-    for nombre_tabla, df in tablas.items():
-        definicion = DEFINICION_TABLAS.get(nombre_tabla)
-        if definicion is None or df.empty:
-            continue
-        for fk in definicion.llaves_foraneas:
-            if fk.tabla_padre != tabla_padre or fk.columna not in df.columns:
-                continue
-            df[fk.columna] = df[fk.columna].map(
-                lambda v, m=mapeo_ids: m.get(int(v), v) if not pd.isna(v) else v
-            )
-            if pd.api.types.is_numeric_dtype(df[fk.columna]):
-                numerica = pd.to_numeric(df[fk.columna], errors="coerce")
-                if (numerica.isna() | (numerica % 1 == 0)).all():
-                    df[fk.columna] = numerica.astype("Int64")
-
-
 def _normalizar_laboratorios(
     tablas: dict[str, pd.DataFrame],
     cfg: ConfiguracionLimpieza,
@@ -316,7 +291,7 @@ def _normalizar_laboratorios(
     df_final = df.loc[indices_conservar].drop(columns=["_id_num"]).reset_index(drop=True)
     tablas["laboratorio"] = df_final
     if mapeo_ids:
-        _remapar_foraneas_tabla(tablas, "laboratorio", mapeo_ids)
+        remapar_llaves_foraneas(tablas, {"laboratorio": mapeo_ids})
     return resumen, mapeo_ids
 
 
@@ -466,7 +441,7 @@ def _normalizar_productos(
     df_final = df.loc[indices_conservar].drop(columns=["_id_num"]).reset_index(drop=True)
     tablas["producto"] = df_final
     if mapeo_ids:
-        _remapar_foraneas_tabla(tablas, "producto", mapeo_ids)
+        remapar_llaves_foraneas(tablas, {"producto": mapeo_ids})
     return resumen, mapeo_ids
 
 

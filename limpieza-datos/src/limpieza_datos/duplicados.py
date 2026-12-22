@@ -8,6 +8,7 @@ from typing import Any, Mapping
 
 import pandas as pd
 
+from limpieza_datos._utilidades import remapar_llaves_foraneas
 from limpieza_datos.cargadores import copiar_tablas
 from limpieza_datos.configuracion import ConfiguracionLimpieza
 from limpieza_datos.esquema import DEFINICION_TABLAS, ORDEN_TOPOLOGICO_TABLAS
@@ -332,28 +333,6 @@ def _detectar_duplicados_logicos_venta(
     return venta_df.reset_index(drop=True), set(), detectados_df
 
 
-def _aplicar_remapeo_foraneas(
-    tablas: dict[str, pd.DataFrame],
-    mapeos: Mapping[str, Mapping[int, int]],
-) -> None:
-    """Actualiza llaves foraneas en tablas hijas cuando entidades padre fueron consolidadas."""
-    for nombre_tabla, df in tablas.items():
-        definicion = DEFINICION_TABLAS.get(nombre_tabla)
-        if definicion is None or df.empty:
-            continue
-        for fk in definicion.llaves_foraneas:
-            mapa = mapeos.get(fk.tabla_padre)
-            if not mapa or fk.columna not in df.columns:
-                continue
-            df[fk.columna] = df[fk.columna].map(
-                lambda v, m=mapa: m.get(int(v), v) if not pd.isna(v) else v
-            )
-            if pd.api.types.is_numeric_dtype(df[fk.columna]):
-                numerica = pd.to_numeric(df[fk.columna], errors="coerce")
-                if (numerica.isna() | (numerica % 1 == 0)).all():
-                    df[fk.columna] = numerica.astype("Int64")
-
-
 def eliminar_duplicados_tablas(
     tablas: Mapping[str, pd.DataFrame],
     configuracion: ConfiguracionLimpieza | None = None,
@@ -401,7 +380,7 @@ def eliminar_duplicados_tablas(
         trabajo[tabla_cat] = df_limpio
         if mapa:
             mapeos_ids[tabla_cat] = mapa
-            _aplicar_remapeo_foraneas(trabajo, {tabla_cat: mapa})
+            remapar_llaves_foraneas(trabajo, {tabla_cat: mapa})
         if not log_cat.empty:
             detectados_logicos.setdefault(tabla_cat, []).append(log_cat)
 

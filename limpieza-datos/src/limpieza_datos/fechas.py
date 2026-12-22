@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Mapping
 
 import pandas as pd
 
+from limpieza_datos._utilidades import descartar_filas, es_nulo_escalar, quitar_acentos
 from limpieza_datos.cargadores import copiar_tablas
 from limpieza_datos.configuracion import ConfiguracionLimpieza
 from limpieza_datos.esquema import DEFINICION_TABLAS
@@ -77,12 +77,6 @@ class ResumenFechasTabla:
         return sum(self.fechas_rechazadas_por_columna.values())
 
 
-def _sin_acentos(texto: str) -> str:
-    return "".join(
-        c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c)
-    )
-
-
 def _registrar_metrica(mapa: dict[str, int], columna: str, cantidad: int = 1) -> None:
     if cantidad > 0:
         mapa[columna] = mapa.get(columna, 0) + int(cantidad)
@@ -113,13 +107,8 @@ def parsear_valor_fecha(valor: Any, solo_fecha: bool = True) -> tuple[pd.Timesta
     Devuelve ``(timestamp, fue_corregida, fue_rechazada)``.
     Los valores nulos devuelven ``(None, False, False)``.
     """
-    if valor is None or valor is pd.NA:
+    if es_nulo_escalar(valor):
         return None, False, False
-    try:
-        if pd.isna(valor):
-            return None, False, False
-    except (TypeError, ValueError):
-        pass
 
     if isinstance(valor, pd.Timestamp):
         if pd.isna(valor):
@@ -229,7 +218,7 @@ def parsear_valor_fecha(valor: Any, solo_fecha: bool = True) -> tuple[pd.Timesta
             return None, False, True
         return ts, True, False
 
-    m_es = _PATRON_TEXTO_ES.fullmatch(_sin_acentos(texto.lower()))
+    m_es = _PATRON_TEXTO_ES.fullmatch(quitar_acentos(texto.lower()))
     if m_es:
         dia = int(m_es.group(1))
         mes_txt = m_es.group(2)
@@ -350,11 +339,8 @@ def estandarizar_fechas_tablas(
                 _registrar_metrica(
                     resumen.fechas_rechazadas_por_columna, "fecha_fin", int(inv.sum())
                 )
-                eliminadas = df.loc[inv].copy()
-                eliminadas["_motivo_descarte"] = "promocion_fecha_fin_anterior_a_inicio"
-                lista_desc.append(eliminadas)
-                resumen.filas_descartadas += int(inv.sum())
-                df = df.loc[~inv].copy()
+                df, n = descartar_filas(df, inv, "promocion_fecha_fin_anterior_a_inicio", lista_desc)
+                resumen.filas_descartadas += n
 
         # Descartar filas con fechas obligatorias invalidas/ausentes tras la validacion
         obligatorias_fecha = [
@@ -364,12 +350,8 @@ def estandarizar_fechas_tablas(
         ]
         if obligatorias_fecha:
             mask_invalida = df[obligatorias_fecha].isna().any(axis=1)
-            if mask_invalida.any():
-                eliminadas = df.loc[mask_invalida].copy()
-                eliminadas["_motivo_descarte"] = f"fecha_obligatoria_invalida_{nombre}"
-                lista_desc.append(eliminadas)
-                resumen.filas_descartadas += int(mask_invalida.sum())
-                df = df.loc[~mask_invalida].copy()
+            df, n = descartar_filas(df, mask_invalida, f"fecha_obligatoria_invalida_{nombre}", lista_desc)
+            resumen.filas_descartadas += n
 
         trabajo[nombre] = df.reset_index(drop=True)
         if lista_desc:
