@@ -210,7 +210,7 @@ def _tratar_atipicos_detalle_venta(
             df = df.loc[~no_pos].copy()
 
         cant = pd.to_numeric(df["cantidad"], errors="coerce")
-        limite_stat = _calcular_limite_superior_robusto(cant, cfg, piso_minimo=10.0)
+        limite_stat = _calcular_limite_superior_robusto(cant, cfg, piso_minimo=30.0)
         limite_sup = (
             min(float(cfg.max_cantidad_venta), limite_stat)
             if limite_stat is not None

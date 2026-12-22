@@ -129,6 +129,23 @@ def clave_canonica_presentacion(presentacion: str) -> str:
     return " ".join(tokens)
 
 
+def _tokens_calificadores(clave: str) -> tuple[str, ...]:
+    """Extrae tokens cortos o con digitos (p. ej. 'a', 'c', 'b12', '500') que diferencian variantes."""
+    return tuple(
+        tok for tok in clave.split() if len(tok) <= 2 or any(ch.isdigit() for ch in tok)
+    )
+
+
+def _principios_compatibles(pa_a: str, pa_b: str) -> bool:
+    if not pa_a or not pa_b or pa_a == "no aplica" or pa_b == "no aplica":
+        return True
+    if pa_a == pa_b:
+        return True
+    if _tokens_calificadores(pa_a) != _tokens_calificadores(pa_b):
+        return False
+    return _similitud(pa_a, pa_b) >= 0.85
+
+
 def _similitud(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, a, b).ratio()
 
@@ -334,6 +351,7 @@ def _normalizar_productos(
 
     tiene_pres = "presentacion" in df.columns
     tiene_lab = "laboratorio_id" in df.columns
+    tiene_pa = "principio_activo" in df.columns
 
     grupos: list[dict[str, Any]] = []
     indice_por_clave: dict[tuple[str, str], int] = {}
@@ -349,11 +367,17 @@ def _normalizar_productos(
             if tiene_pres and not pd.isna(fila["presentacion"])
             else ""
         )
+        clave_pa = (
+            clave_canonica_texto(str(fila["principio_activo"]))
+            if tiene_pa and not pd.isna(fila["principio_activo"])
+            else ""
+        )
         lab_id = (
             int(fila["laboratorio_id"])
             if tiene_lab and not pd.isna(fila["laboratorio_id"])
             else None
         )
+        calificadores = _tokens_calificadores(clave_nom_busq)
 
         clave_compuesta = (clave_nom_busq, clave_pres)
         grupo_idx = indice_por_clave.get(clave_compuesta)
@@ -365,6 +389,10 @@ def _normalizar_productos(
                 if grupo["clave_pres"] != clave_pres:
                     continue
                 if tiene_lab and grupo["lab_id"] != lab_id:
+                    continue
+                if grupo["calificadores"] != calificadores:
+                    continue
+                if not _principios_compatibles(grupo["clave_pa"], clave_pa):
                     continue
                 if len(grupo["clave_nom"]) < 4:
                     continue
@@ -380,6 +408,8 @@ def _normalizar_productos(
                 {
                     "clave_nom": clave_nom_busq,
                     "clave_pres": clave_pres,
+                    "clave_pa": clave_pa,
+                    "calificadores": calificadores,
                     "lab_id": lab_id,
                     "canon_equiv": canon_equiv,
                     "indices": [],

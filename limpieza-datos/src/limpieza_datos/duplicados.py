@@ -281,11 +281,13 @@ def _detectar_duplicados_logicos_venta(
                 break
 
             if cid is None and previo["cliente_id"] is None:
-                if delta > configuracion.ventana_duplicado_anonimo_segundos:
-                    continue
                 if tiene_detalles:
+                    if delta > configuracion.ventana_duplicado_anonimo_segundos:
+                        continue
                     if canasta is None or previo["canasta"] is None or canasta != previo["canasta"]:
                         continue
+                elif delta > 0:
+                    continue
                 duplicado_de = previo
                 diferencia_match = delta
                 motivo_match = "venta_anonima_duplicada_misma_canasta_y_segundo"

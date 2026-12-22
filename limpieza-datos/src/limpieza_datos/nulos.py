@@ -458,15 +458,10 @@ def _tratar_cliente(
                 ).dropna(subset=["_cid", "_f"])
                 primera_venta = v_ref.groupby("_cid")["_f"].min().to_dict()
 
-        fechas_reg_validas = _parsear_serie_fechas_aux(df["fecha_registro"], solo_fecha=True).dropna()
-        mediana_reg = (
-            pd.Timestamp(fechas_reg_validas.median()) if not fechas_reg_validas.empty else None
-        )
-
         imputadas = 0
         for idx in df.index[df["fecha_registro"].isna()]:
             cid = df.at[idx, "cliente_id"] if "cliente_id" in df.columns else None
-            candidata = primera_venta.get(cid, mediana_reg)
+            candidata = primera_venta.get(cid)
             if candidata is not None and not pd.isna(candidata):
                 if "fecha_nacimiento" in df.columns and not _es_nulo_escalar(
                     df.at[idx, "fecha_nacimiento"]
@@ -511,18 +506,19 @@ def _tratar_inventario(
             df = df.copy()
             df["_fecha_ord"] = _parsear_serie_fechas_aux(df["fecha"], solo_fecha=True)
             df = df.sort_values(["producto_id", "sucursal_id", "_fecha_ord"], kind="mergesort")
-            df["existencias"] = df.groupby(["producto_id", "sucursal_id"])["existencias"].transform(
-                lambda s: s.interpolate(method="linear").ffill().bfill()
-            )
+            # Imputacion estrictamente causal (solo observaciones pasadas) para evitar fuga futura
+            df["existencias"] = df.groupby(["producto_id", "sucursal_id"])["existencias"].ffill()
             df = df.drop(columns=["_fecha_ord"])
-        restantes = df["existencias"].isna()
-        if restantes.any():
-            mediana = df["existencias"].median()
-            valor_respaldo = max(0.0, float(mediana)) if not pd.isna(mediana) else 0.0
-            df.loc[restantes, "existencias"] = valor_respaldo
-        df["existencias"] = df["existencias"].round().clip(lower=0)
         nulos_despues = int(df["existencias"].isna().sum())
         _registrar_imputacion(resumen, "existencias", nulos_antes - nulos_despues)
+        df = _descartar_filas(
+            df,
+            df["existencias"].isna(),
+            "existencias_sin_historial_previo",
+            resumen,
+            descartados,
+        )
+        df["existencias"] = df["existencias"].round().clip(lower=0)
 
     return df
 
@@ -802,21 +798,15 @@ def _tratar_reporte_epidemiologico(
             df = df.copy()
             df["_sem_ord"] = _parsear_serie_fechas_aux(df["semana_inicio"], solo_fecha=True)
             df = df.sort_values(["region", "_sem_ord"], kind="mergesort")
-            df["casos_ira"] = df.groupby("region")["casos_ira"].transform(
-                lambda s: s.interpolate(method="linear").ffill().bfill()
-            )
+            # Imputacion estrictamente causal (solo semanas previas) para evitar fuga futura
+            df["casos_ira"] = df.groupby("region")["casos_ira"].ffill()
             df = df.drop(columns=["_sem_ord"])
-        restantes = df["casos_ira"].isna()
-        if restantes.any():
-            mediana = df["casos_ira"].median()
-            if not pd.isna(mediana):
-                df.loc[restantes, "casos_ira"] = max(0.0, float(mediana))
         nulos_despues = int(df["casos_ira"].isna().sum())
         _registrar_imputacion(resumen, "casos_ira", nulos_antes - nulos_despues)
         df = _descartar_filas(
             df,
             df["casos_ira"].isna(),
-            "casos_ira_no_imputable",
+            "casos_ira_sin_historial_previo",
             resumen,
             descartados,
         )
