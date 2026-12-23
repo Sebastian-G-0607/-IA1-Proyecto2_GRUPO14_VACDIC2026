@@ -1,0 +1,412 @@
+[
+  {
+    "cliente_id": 104,
+    "probabilidad_abandono": 0.9938,
+    "recencia_dias": 176.3639236425926,
+    "frecuencia_total": 16,
+    "monto_total": 1126.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 16,
+    "probabilidad_abandono": 0.9907,
+    "recencia_dias": 318.66035271072917,
+    "frecuencia_total": 16,
+    "monto_total": 1083.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 101,
+    "probabilidad_abandono": 0.9895,
+    "recencia_dias": 301.6039367618056,
+    "frecuencia_total": 4,
+    "monto_total": 534.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 45,
+    "probabilidad_abandono": 0.9869,
+    "recencia_dias": 202.39143741961806,
+    "frecuencia_total": 15,
+    "monto_total": 1033.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 60,
+    "probabilidad_abandono": 0.9868,
+    "recencia_dias": 116.26728689695602,
+    "frecuencia_total": 13,
+    "monto_total": 971.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 59,
+    "probabilidad_abandono": 0.9862,
+    "recencia_dias": 112.17903780006944,
+    "frecuencia_total": 31,
+    "monto_total": 2639.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 12,
+    "probabilidad_abandono": 0.9861,
+    "recencia_dias": 221.5667677415972,
+    "frecuencia_total": 20,
+    "monto_total": 1232.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 89,
+    "probabilidad_abandono": 0.9843,
+    "recencia_dias": 173.30719968680555,
+    "frecuencia_total": 13,
+    "monto_total": 733.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 37,
+    "probabilidad_abandono": 0.9838,
+    "recencia_dias": 209.62629114983798,
+    "frecuencia_total": 17,
+    "monto_total": 1426.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 57,
+    "probabilidad_abandono": 0.9832,
+    "recencia_dias": 309.4419133295833,
+    "frecuencia_total": 34,
+    "monto_total": 2801.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 43,
+    "probabilidad_abandono": 0.9829,
+    "recencia_dias": 242.21222703211808,
+    "frecuencia_total": 15,
+    "monto_total": 898.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 8,
+    "probabilidad_abandono": 0.9826,
+    "recencia_dias": 248.17238940162036,
+    "frecuencia_total": 13,
+    "monto_total": 1138.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 75,
+    "probabilidad_abandono": 0.9824,
+    "recencia_dias": 299.5997973098727,
+    "frecuencia_total": 4,
+    "monto_total": 475.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 40,
+    "probabilidad_abandono": 0.9824,
+    "recencia_dias": 283.5078418526042,
+    "frecuencia_total": 10,
+    "monto_total": 681.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 120,
+    "probabilidad_abandono": 0.982,
+    "recencia_dias": 100.56185249070603,
+    "frecuencia_total": 12,
+    "monto_total": 1002.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 91,
+    "probabilidad_abandono": 0.9819,
+    "recencia_dias": 269.5458819369329,
+    "frecuencia_total": 29,
+    "monto_total": 2329.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 80,
+    "probabilidad_abandono": 0.9806,
+    "recencia_dias": 377.2018452234606,
+    "frecuencia_total": 10,
+    "monto_total": 547.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 76,
+    "probabilidad_abandono": 0.9785,
+    "recencia_dias": 128.36217478642362,
+    "frecuencia_total": 12,
+    "monto_total": 867.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 49,
+    "probabilidad_abandono": 0.9781,
+    "recencia_dias": 168.5540129459838,
+    "frecuencia_total": 12,
+    "monto_total": 894.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 23,
+    "probabilidad_abandono": 0.9772,
+    "recencia_dias": 204.2096523727778,
+    "frecuencia_total": 25,
+    "monto_total": 1125.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 55,
+    "probabilidad_abandono": 0.977,
+    "recencia_dias": 177.26491435335646,
+    "frecuencia_total": 27,
+    "monto_total": 1549.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 17,
+    "probabilidad_abandono": 0.9766,
+    "recencia_dias": 202.20165217434027,
+    "frecuencia_total": 32,
+    "monto_total": 3381.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 24,
+    "probabilidad_abandono": 0.9743,
+    "recencia_dias": 130.19390647791667,
+    "frecuencia_total": 25,
+    "monto_total": 2596.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 116,
+    "probabilidad_abandono": 0.9734,
+    "recencia_dias": 231.18365521105326,
+    "frecuencia_total": 11,
+    "monto_total": 330.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 72,
+    "probabilidad_abandono": 0.9727,
+    "recencia_dias": 186.5404793691088,
+    "frecuencia_total": 12,
+    "monto_total": 2486.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 31,
+    "probabilidad_abandono": 0.9726,
+    "recencia_dias": 170.36507641305556,
+    "frecuencia_total": 22,
+    "monto_total": 1560.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 118,
+    "probabilidad_abandono": 0.9681,
+    "recencia_dias": 301.4099879796875,
+    "frecuencia_total": 3,
+    "monto_total": 75.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 14,
+    "probabilidad_abandono": 0.9646,
+    "recencia_dias": 318.652270142662,
+    "frecuencia_total": 2,
+    "monto_total": 112.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 71,
+    "probabilidad_abandono": 0.9633,
+    "recencia_dias": 114.41736001723379,
+    "frecuencia_total": 17,
+    "monto_total": 1699.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 109,
+    "probabilidad_abandono": 0.963,
+    "recencia_dias": 114.2469394311574,
+    "frecuencia_total": 28,
+    "monto_total": 2991.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 103,
+    "probabilidad_abandono": 0.9593,
+    "recencia_dias": 167.53650654109953,
+    "frecuencia_total": 7,
+    "monto_total": 353.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 53,
+    "probabilidad_abandono": 0.9536,
+    "recencia_dias": 100.48840184782408,
+    "frecuencia_total": 11,
+    "monto_total": 1036.6,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 21,
+    "probabilidad_abandono": 0.9448,
+    "recencia_dias": 100.29386046581018,
+    "frecuencia_total": 28,
+    "monto_total": 1677.8,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 111,
+    "probabilidad_abandono": 0.9388,
+    "recencia_dias": 113.2466048378125,
+    "frecuencia_total": 15,
+    "monto_total": 658.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Valor estándar",
+    "campana_propuesta": "Recordatorio automático + descuento 10% en próxima compra"
+  },
+  {
+    "cliente_id": 99,
+    "probabilidad_abandono": 0.9121,
+    "recencia_dias": 77.39152804907407,
+    "frecuencia_total": 30,
+    "monto_total": 2352.6,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 50,
+    "probabilidad_abandono": 0.8578,
+    "recencia_dias": 107.41279763340277,
+    "frecuencia_total": 38,
+    "monto_total": 2018.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 42,
+    "probabilidad_abandono": 0.8467,
+    "recencia_dias": 79.32657663524306,
+    "frecuencia_total": 25,
+    "monto_total": 1283.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 66,
+    "probabilidad_abandono": 0.7819,
+    "recencia_dias": 64.56422538039352,
+    "frecuencia_total": 26,
+    "monto_total": 1420.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 79,
+    "probabilidad_abandono": 0.6799,
+    "recencia_dias": 43.22839297478009,
+    "frecuencia_total": 23,
+    "monto_total": 1810.6,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 62,
+    "probabilidad_abandono": 0.6775,
+    "recencia_dias": 38.457898953773146,
+    "frecuencia_total": 17,
+    "monto_total": 1648.0,
+    "afiliado_lealtad": 0,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  },
+  {
+    "cliente_id": 90,
+    "probabilidad_abandono": 0.5815,
+    "recencia_dias": 56.54786858002315,
+    "frecuencia_total": 55,
+    "monto_total": 3078.0,
+    "afiliado_lealtad": 1,
+    "segmento_valor": "Alto valor",
+    "campana_propuesta": "Cupón 15% + contacto personalizado de fidelización"
+  }
+]
