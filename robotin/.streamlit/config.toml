@@ -1,0 +1,26 @@
+[theme]
+base = "light"
+primaryColor = "#0B6B53"
+backgroundColor = "#F4F7F5"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#122620"
+borderColor = "#D5E1DC"
+baseRadius = "0.75rem"
+buttonRadius = "0.625rem"
+showSidebarBorder = true
+showWidgetBorder = true
+font = "'Atkinson Hyperlegible':https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap, sans-serif"
+headingFont = "'Newsreader':https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap, serif"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap, monospace"
+
+[theme.sidebar]
+backgroundColor = "#EAF0ED"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#122620"
+primaryColor = "#0B6B53"
+borderColor = "#CDDCD5"
+font = "'Atkinson Hyperlegible':https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap, sans-serif"
+headingFont = "'Newsreader':https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap, serif"
+
+[client]
+toolbarMode = "minimal"
