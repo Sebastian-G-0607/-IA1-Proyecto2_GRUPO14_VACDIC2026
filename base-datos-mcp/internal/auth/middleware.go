@@ -44,12 +44,13 @@ func ClaimsDesdeContexto(ctx context.Context) (Claims, bool) {
 
 // Verifier valida firma RS256, vigencia, emisor opcional y Origin.
 type Verifier struct {
-	publicKey      *rsa.PublicKey
-	issuers        []string
-	audience       string
-	leeway         time.Duration
-	allowedOrigins []string
-	healthPath     string
+	publicKey       *rsa.PublicKey
+	publicKeysByKID map[string]*rsa.PublicKey
+	issuers         []string
+	audience        string
+	leeway          time.Duration
+	allowedOrigins  []string
+	healthPath      string
 }
 
 type rawClaims struct {
@@ -69,13 +70,49 @@ func NewVerifier(
 	allowedOrigins []string,
 	healthPath string,
 ) (*Verifier, error) {
-	if len(publicKeyPEM) == 0 {
+	return NewVerifierWithKeys(publicKeyPEM, nil, issuers, audience, leeway, allowedOrigins, healthPath)
+}
+
+// NewVerifierWithKeys construye un validador RS256 con una clave pública por
+// defecto opcional y un mapa de claves públicas indexadas por kid.
+func NewVerifierWithKeys(
+	defaultPublicKeyPEM []byte,
+	publicKeysByKID map[string][]byte,
+	issuers []string,
+	audience string,
+	leeway time.Duration,
+	allowedOrigins []string,
+	healthPath string,
+) (*Verifier, error) {
+	var defaultKey *rsa.PublicKey
+	if len(defaultPublicKeyPEM) > 0 {
+		parsed, err := jwt.ParseRSAPublicKeyFromPEM(defaultPublicKeyPEM)
+		if err != nil {
+			return nil, fmt.Errorf("clave pública RSA inválida: %w", err)
+		}
+		defaultKey = parsed
+	}
+
+	parsedByKID := make(map[string]*rsa.PublicKey, len(publicKeysByKID))
+	for rawKID, pemBytes := range publicKeysByKID {
+		kid := strings.TrimSpace(rawKID)
+		if kid == "" {
+			continue
+		}
+		if len(pemBytes) == 0 {
+			return nil, fmt.Errorf("clave pública JWT vacía para kid %q", kid)
+		}
+		parsed, err := jwt.ParseRSAPublicKeyFromPEM(pemBytes)
+		if err != nil {
+			return nil, fmt.Errorf("clave pública RSA inválida para kid %q: %w", kid, err)
+		}
+		parsedByKID[kid] = parsed
+	}
+
+	if defaultKey == nil && len(parsedByKID) == 0 {
 		return nil, errors.New("clave pública JWT vacía")
 	}
-	publicKey, err := jwt.ParseRSAPublicKeyFromPEM(publicKeyPEM)
-	if err != nil {
-		return nil, fmt.Errorf("clave pública RSA inválida: %w", err)
-	}
+
 	if allowedOrigins == nil {
 		allowedOrigins = []string{"http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*"}
 	}
@@ -83,12 +120,13 @@ func NewVerifier(
 		healthPath = "/health"
 	}
 	return &Verifier{
-		publicKey:      publicKey,
-		issuers:        issuers,
-		audience:       strings.TrimSpace(audience),
-		leeway:         leeway,
-		allowedOrigins: allowedOrigins,
-		healthPath:     healthPath,
+		publicKey:       defaultKey,
+		publicKeysByKID: parsedByKID,
+		issuers:         issuers,
+		audience:        strings.TrimSpace(audience),
+		leeway:          leeway,
+		allowedOrigins:  allowedOrigins,
+		healthPath:      healthPath,
 	}, nil
 }
 
@@ -109,7 +147,19 @@ func (v *Verifier) ValidarToken(tokenString string) (Claims, error) {
 		if t.Method != jwt.SigningMethodRS256 {
 			return nil, fmt.Errorf("algoritmo de firma no permitido: %s", t.Method.Alg())
 		}
-		return v.publicKey, nil
+		if kidRaw, ok := t.Header["kid"]; ok {
+			if kid, ok := kidRaw.(string); ok {
+				if trimmed := strings.TrimSpace(kid); trimmed != "" {
+					if pub, exists := v.publicKeysByKID[trimmed]; exists {
+						return pub, nil
+					}
+				}
+			}
+		}
+		if v.publicKey != nil {
+			return v.publicKey, nil
+		}
+		return nil, fmt.Errorf("no hay clave pública RSA configurada para kid %q", t.Header["kid"])
 	}, opciones...)
 	if err != nil || token == nil || !token.Valid {
 		return Claims{}, fmt.Errorf("token JWT inválido: %w", err)
