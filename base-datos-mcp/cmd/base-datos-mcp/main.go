@@ -26,12 +26,20 @@ func main() {
 	if err != nil {
 		log.Fatalf("configuración inválida: %v", err)
 	}
-	publicKeyPEM, err := cfg.ResolvePublicKey()
-	if err != nil {
-		log.Fatalf("clave pública JWT: %v", err)
+	var publicKeyPEM []byte
+	if cfg.HasDefaultPublicKey() {
+		publicKeyPEM, err = cfg.ResolvePublicKey()
+		if err != nil {
+			log.Fatalf("clave pública JWT: %v", err)
+		}
 	}
-	verifier, err := auth.NewVerifier(
+	keysByKID, err := cfg.ResolvePublicKeysByKID()
+	if err != nil {
+		log.Fatalf("claves públicas JWT por kid: %v", err)
+	}
+	verifier, err := auth.NewVerifierWithKeys(
 		publicKeyPEM,
+		keysByKID,
 		cfg.JWTIssuers,
 		cfg.JWTAudience,
 		cfg.JWTLeeway,
