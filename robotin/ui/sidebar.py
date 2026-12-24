@@ -174,9 +174,9 @@ def render_sidebar(
                 chosen_prompt = prompts[selected_p_idx]
                 st.caption(f"{chosen_prompt.card_label} — {chosen_prompt.description}")
                 with st.form(f"guided_prompt_form_{selected_p_idx}", clear_on_submit=False, border=False):
-                    collected_args: dict[str, str] = {}
+                    raw_args: dict[str, str] = {}
                     for arg_field in chosen_prompt.arguments:
-                        collected_args[arg_field.name] = st.text_input(
+                        raw_args[arg_field.name] = st.text_input(
                             arg_field.label,
                             value="",
                             placeholder=arg_field.placeholder,
@@ -184,28 +184,40 @@ def render_sidebar(
                         )
                     run_prompt = st.form_submit_button("Enviar a la conversación", width="stretch")
                 if run_prompt:
-                    try:
-                        rendered_text = mcp_client.render_prompt(
-                            chosen_prompt.card_key,
-                            chosen_prompt.name,
-                            collected_args,
-                        )
-                    except (ConnectionError, PermissionError) as exc:
-                        st.error(str(exc))
-                        logger.log(
-                            role=auth_session.user.rol,
-                            message=f"Error en consulta guiada: {chosen_prompt.title}",
-                            tool=f"{chosen_prompt.card_key}.{chosen_prompt.name}",
-                            error=str(exc),
-                        )
+                    missing: list[str] = []
+                    collected_args: dict[str, str] = {}
+                    for arg_field in chosen_prompt.arguments:
+                        val = (raw_args.get(arg_field.name) or "").strip()
+                        if not val:
+                            if arg_field.required:
+                                missing.append(arg_field.label)
+                            continue
+                        collected_args[arg_field.name] = val
+                    if missing:
+                        st.warning(f"Completa los campos requeridos: {', '.join(missing)}.")
                     else:
-                        st.session_state["queued_prompt"] = rendered_text
-                        logger.log(
-                            role=auth_session.user.rol,
-                            message=f"Consulta guiada enviada: {chosen_prompt.title}",
-                            tool=f"{chosen_prompt.card_key}.{chosen_prompt.name}",
-                        )
-                        st.rerun()
+                        try:
+                            rendered_text = mcp_client.render_prompt(
+                                chosen_prompt.card_key,
+                                chosen_prompt.name,
+                                collected_args,
+                            )
+                        except (ConnectionError, PermissionError, ValueError) as exc:
+                            st.error(str(exc))
+                            logger.log(
+                                role=auth_session.user.rol,
+                                message=f"Error en consulta guiada: {chosen_prompt.title}",
+                                tool=f"{chosen_prompt.card_key}.{chosen_prompt.name}",
+                                error=str(exc),
+                            )
+                        else:
+                            st.session_state["queued_prompt"] = rendered_text
+                            logger.log(
+                                role=auth_session.user.rol,
+                                message=f"Consulta guiada enviada: {chosen_prompt.title}",
+                                tool=f"{chosen_prompt.card_key}.{chosen_prompt.name}",
+                            )
+                            st.rerun()
 
         resources = mcp_client.get_allowed_resources()
         with st.expander("Documentos de referencia", expanded=False):
