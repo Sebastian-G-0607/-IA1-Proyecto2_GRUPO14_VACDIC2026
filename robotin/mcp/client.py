@@ -189,6 +189,8 @@ class RobotinMCPClient:
         self._endpoints: dict[str, MCPServerEndpoint] = self.settings.get_mcp_endpoints()
         self._allowed_cards: dict[str, dict[str, list[str]]] = self.settings.get_allowed_cards(self.role)
         self._registered_tools: dict[str, RegisteredTool] = {}
+        self._discovered_resources: dict[str, list[ResourceSpec]] = {}
+        self._discovered_prompts: dict[str, list[PromptSpec]] = {}
         self._card_states: list[CardState] = []
         self.refresh_connections()
 
@@ -221,9 +223,127 @@ class RobotinMCPClient:
                 return list(await result)
             return list(result)
 
+    async def _discover_remote_capabilities(
+        self, card_key: str
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamablehttp_client
+
+        endpoint = self._endpoints[card_key]
+        headers = {"Authorization": f"Bearer {self.auth_session.access_token}"}
+        resource_uris: list[str] = []
+        prompts_raw: list[dict[str, Any]] = []
+
+        async with streamablehttp_client(endpoint.url, headers=headers) as transport:
+            read_stream, write_stream = transport[0], transport[1]
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+
+                try:
+                    res_result = await session.list_resources()
+                    for item in getattr(res_result, "resources", []) or []:
+                        uri = str(getattr(item, "uri", "") or "").strip()
+                        if uri and uri not in resource_uris:
+                            resource_uris.append(uri)
+                except Exception:
+                    pass
+
+                try:
+                    tpl_result = await session.list_resource_templates()
+                    for item in getattr(tpl_result, "resourceTemplates", []) or []:
+                        uri_tpl = str(getattr(item, "uriTemplate", "") or "").strip()
+                        if uri_tpl and uri_tpl not in resource_uris:
+                            resource_uris.append(uri_tpl)
+                except Exception:
+                    pass
+
+                try:
+                    prompts_result = await session.list_prompts()
+                    for item in getattr(prompts_result, "prompts", []) or []:
+                        p_name = str(getattr(item, "name", "") or "").strip()
+                        if not p_name:
+                            continue
+                        raw_args: list[dict[str, Any]] = []
+                        for arg in getattr(item, "arguments", []) or []:
+                            arg_name = str(getattr(arg, "name", "") or "").strip()
+                            if not arg_name:
+                                continue
+                            raw_args.append(
+                                {
+                                    "name": arg_name,
+                                    "description": str(getattr(arg, "description", "") or "").strip(),
+                                    "required": bool(getattr(arg, "required", False)),
+                                }
+                            )
+                        prompts_raw.append(
+                            {
+                                "name": p_name,
+                                "title": str(getattr(item, "title", "") or "").strip(),
+                                "description": str(getattr(item, "description", "") or "").strip(),
+                                "arguments": raw_args,
+                            }
+                        )
+                except Exception:
+                    pass
+
+        return resource_uris, prompts_raw
+
+    def _build_prompt_spec(
+        self,
+        card_key: str,
+        card_label: str,
+        remote_prompt: dict[str, Any],
+    ) -> PromptSpec:
+        prompt_name = remote_prompt["name"]
+        meta = PROMPT_CATALOG_METADATA.get(prompt_name)
+        meta_fields_by_name: dict[str, PromptArgField] = {}
+        if meta is not None:
+            title, desc, meta_fields = meta
+            meta_fields_by_name = {f.name: f for f in meta_fields}
+        else:
+            title = remote_prompt.get("title") or prompt_name.replace("_", " ").capitalize()
+            desc = remote_prompt.get("description") or "Plantilla guiada de consulta para esta tarjeta."
+
+        fields: list[PromptArgField] = []
+        for raw_arg in remote_prompt.get("arguments", []):
+            arg_name = raw_arg["name"]
+            meta_arg = meta_fields_by_name.get(arg_name)
+            if meta_arg is not None:
+                fields.append(
+                    PromptArgField(
+                        name=arg_name,
+                        label=meta_arg.label,
+                        placeholder=meta_arg.placeholder,
+                        required=raw_arg["required"],
+                    )
+                )
+            else:
+                arg_label = arg_name.replace("_", " ").capitalize()
+                if not raw_arg["required"]:
+                    arg_label = f"{arg_label} (opcional)"
+                fields.append(
+                    PromptArgField(
+                        name=arg_name,
+                        label=arg_label,
+                        placeholder=raw_arg.get("description") or "",
+                        required=raw_arg["required"],
+                    )
+                )
+
+        return PromptSpec(
+            card_key=card_key,
+            card_label=card_label,
+            name=prompt_name,
+            title=title,
+            description=desc,
+            arguments=fields,
+        )
+
     def refresh_connections(self) -> None:
         logger = get_logger()
         registered: dict[str, RegisteredTool] = {}
+        discovered_resources: dict[str, list[ResourceSpec]] = {}
+        discovered_prompts: dict[str, list[PromptSpec]] = {}
         states: list[CardState] = []
 
         for card_key, permissions in self._allowed_cards.items():
@@ -240,6 +360,8 @@ class RobotinMCPClient:
             status_text = "Sin conexión"
             error_detail = ""
             loaded_for_card: list[str] = []
+            card_resource_specs: list[ResourceSpec] = []
+            card_prompt_specs: list[PromptSpec] = []
 
             if not _is_endpoint_reachable(endpoint.url, timeout=0.35):
                 error_detail = f"No se pudo conectar con {endpoint.url}"
@@ -260,6 +382,30 @@ class RobotinMCPClient:
                                 tool=matched,
                             )
                             loaded_for_card.append(t_name)
+
+                    remote_resource_uris, remote_prompts = run_async_sync(
+                        self._discover_remote_capabilities(card_key)
+                    )
+                    remote_resource_set = set(remote_resource_uris)
+                    for uri in allowed_resources:
+                        if uri in remote_resource_set:
+                            params = re.findall(r"\{([a-zA-Z0-9_]+)\}", uri)
+                            card_resource_specs.append(
+                                ResourceSpec(
+                                    card_key=card_key,
+                                    card_label=endpoint.label,
+                                    uri_template=uri,
+                                    parameters=params,
+                                )
+                            )
+
+                    remote_prompts_by_name = {p["name"]: p for p in remote_prompts}
+                    for prompt_name in allowed_prompts:
+                        remote_prompt = remote_prompts_by_name.get(prompt_name)
+                        if remote_prompt is not None:
+                            card_prompt_specs.append(
+                                self._build_prompt_spec(card_key, endpoint.label, remote_prompt)
+                            )
 
                     count = len(loaded_for_card)
                     if allowed_tool_names and count == 0:
@@ -290,6 +436,9 @@ class RobotinMCPClient:
                         error=error_detail,
                     )
 
+            discovered_resources[card_key] = card_resource_specs
+            discovered_prompts[card_key] = card_prompt_specs
+
             states.append(
                 CardState(
                     key=card_key,
@@ -300,13 +449,15 @@ class RobotinMCPClient:
                     status=status,
                     status_text=status_text,
                     tool_names=loaded_for_card,
-                    resource_uris=allowed_resources,
-                    prompt_names=allowed_prompts,
+                    resource_uris=[r.uri_template for r in card_resource_specs],
+                    prompt_names=[p.name for p in card_prompt_specs],
                     error_detail=error_detail,
                 )
             )
 
         self._registered_tools = registered
+        self._discovered_resources = discovered_resources
+        self._discovered_prompts = discovered_prompts
         self._card_states = states
 
     def get_card_states(self) -> list[CardState]:
@@ -334,16 +485,7 @@ class RobotinMCPClient:
         for state in self._card_states:
             if only_connected and not state.connected:
                 continue
-            for uri in state.resource_uris:
-                params = re.findall(r"\{([a-zA-Z0-9_]+)\}", uri)
-                specs.append(
-                    ResourceSpec(
-                        card_key=state.key,
-                        card_label=state.label,
-                        uri_template=uri,
-                        parameters=params,
-                    )
-                )
+            specs.extend(self._discovered_resources.get(state.key, []))
         return specs
 
     async def _read_remote_resource(self, card_key: str, uri: str) -> str:
@@ -382,24 +524,7 @@ class RobotinMCPClient:
         for state in self._card_states:
             if only_connected and not state.connected:
                 continue
-            for prompt_name in state.prompt_names:
-                meta = PROMPT_CATALOG_METADATA.get(prompt_name)
-                if meta is not None:
-                    title, desc, fields = meta
-                else:
-                    title = prompt_name.replace("_", " ").capitalize()
-                    desc = "Plantilla guiada de consulta para esta tarjeta."
-                    fields = [PromptArgField("detalle", "Detalle de la solicitud", "")]
-                prompts.append(
-                    PromptSpec(
-                        card_key=state.key,
-                        card_label=state.label,
-                        name=prompt_name,
-                        title=title,
-                        description=desc,
-                        arguments=fields,
-                    )
-                )
+            prompts.extend(self._discovered_prompts.get(state.key, []))
         return prompts
 
     async def _fetch_remote_prompt(self, card_key: str, prompt_name: str, arguments: dict[str, str]) -> str:
@@ -421,12 +546,26 @@ class RobotinMCPClient:
                         texts.append(str(text_val))
                 return "\n".join(texts) if texts else str(result)
 
-    def _sanitize_prompt_arguments(self, prompt_name: str, arguments: dict[str, str]) -> dict[str, str]:
-        meta = PROMPT_CATALOG_METADATA.get(prompt_name)
-        if meta is None:
-            return {k: str(v).strip() for k, v in arguments.items()}
+    def _sanitize_prompt_arguments(
+        self,
+        prompt_name: str,
+        arguments: dict[str, str],
+        card_key: str | None = None,
+    ) -> dict[str, str]:
+        fields: list[PromptArgField] | None = None
+        if card_key is not None:
+            matched = next(
+                (p for p in self._discovered_prompts.get(card_key, []) if p.name == prompt_name),
+                None,
+            )
+            if matched is not None:
+                fields = matched.arguments
+        if fields is None:
+            meta = PROMPT_CATALOG_METADATA.get(prompt_name)
+            if meta is None:
+                return {k: str(v).strip() for k, v in arguments.items() if str(v).strip()}
+            fields = meta[2]
 
-        fields = meta[2]
         field_map = {f.name: f for f in fields}
         sanitized: dict[str, str] = {}
         missing: list[str] = []
@@ -459,7 +598,7 @@ class RobotinMCPClient:
             raise ConnectionError(
                 f"El servicio {card.label} no está conectado ({card.status_text})."
             )
-        sanitized_args = self._sanitize_prompt_arguments(prompt_name, arguments)
+        sanitized_args = self._sanitize_prompt_arguments(prompt_name, arguments, card_key=card_key)
         try:
             return run_async_sync(self._fetch_remote_prompt(card_key, prompt_name, sanitized_args))
         except Exception as exc:
