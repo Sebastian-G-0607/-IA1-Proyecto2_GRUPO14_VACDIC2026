@@ -138,15 +138,15 @@ RESOURCE_HUMAN_CATALOG: dict[str, tuple[str, str]] = {
     ),
     "medicina://medicamentos/{principio_activo}": (
         "Ficha por principio activo",
-        "Presentaciones disponibles, laboratorio y precios según sustancia activa.",
+        "Indicaciones, contraindicaciones, interacciones, dosis de referencia y requisito de receta.",
     ),
     "medicina://signos-alarma": (
         "Protocolo de signos de alarma",
         "Criterios clínicos que indican referencia médica inmediata.",
     ),
     "soporte://indice": (
-        "Guía rápida de atención en mostrador",
-        "Resumen de garantías, dispensación con receta y programa de lealtad.",
+        "Estado del índice del catálogo",
+        "Fecha de última indexación, documentos y fragmentos indexados, modelo de embeddings y umbral.",
     ),
     "soporte://documentos": (
         "Manuales y políticas de servicio",
