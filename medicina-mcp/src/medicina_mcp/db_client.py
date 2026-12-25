@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import re
 import time
@@ -15,6 +15,7 @@ import jwt
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from .auth import get_current_claims
 from .config import Settings
 from .prolog_engine import strip_accents
 
@@ -209,27 +210,34 @@ class PharmacyDBClient:
         private_key = self._settings.resolve_private_key()
         if not private_key:
             raise InventoryServiceError(
-                "No hay DB_MCP_SERVICE_TOKEN ni JWT_PRIVATE_KEY_PATH configurados para autenticar ante base-datos-mcp."
+                "No hay DB_MCP_SERVICE_TOKEN, SERVICE_JWT_PRIVATE_KEY, SERVICE_JWT_PRIVATE_KEY_PATH "
+                "ni JWT_PRIVATE_KEY_PATH configurados para autenticar ante base-datos-mcp."
             )
 
-        now = datetime.now(timezone.utc)
+        caller = get_current_claims()
+        iat_ts = int(datetime.now(timezone.utc).timestamp())
         payload = {
-            "sub": "svc-medicina",
-            "username": "svc.medicina",
+            "sub": caller.sub if caller else "svc-medicina",
+            "username": caller.username if caller else "svc.medicina",
             "role": "farmaceutico",
             "cliente_id": None,
             "sucursal_id": None,
-            "iss": self._settings.jwt_issuer or "medicina-mcp",
-            "iat": int(now.timestamp()),
-            "nbf": int(now.timestamp()),
-            "exp": int((now + timedelta(minutes=5)).timestamp()),
+            "iss": self._settings.resolve_service_issuer(),
+            "aud": self._settings.service_jwt_audience,
+            "iat": iat_ts,
+            "nbf": iat_ts,
+            "exp": iat_ts + self._settings.service_jwt_ttl_seconds,
             "jti": str(uuid.uuid4()),
         }
         return jwt.encode(
             payload,
             private_key,
             algorithm=self._settings.jwt_algorithm,
-            headers={"typ": "JWT", "alg": self._settings.jwt_algorithm},
+            headers={
+                "alg": self._settings.jwt_algorithm,
+                "typ": "JWT",
+                "kid": self._settings.service_jwt_kid,
+            },
         )
 
     async def _call_db_tool(self, tool_name: str, arguments: dict[str, Any]) -> Any:

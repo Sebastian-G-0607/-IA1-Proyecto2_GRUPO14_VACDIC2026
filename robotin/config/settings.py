@@ -99,7 +99,13 @@ class Settings:
         default_factory=lambda: os.getenv("ROBOTIN_DEV_USERS", "false").strip().lower()
         in {"1", "true", "yes", "on"}
     )
-    jwt_issuer: str = field(default_factory=lambda: os.getenv("JWT_ISSUER", "robotin-mcp-client").strip())
+    jwt_issuer: str = field(
+        default_factory=lambda: os.getenv("JWT_ISSUER", "").strip() or "robotin-mcp-client"
+    )
+    jwt_kid: str = field(
+        default_factory=lambda: os.getenv("JWT_KID", "").strip() or "robotin-mcp-client"
+    )
+    jwt_audience: str = field(default_factory=lambda: os.getenv("JWT_AUDIENCE", "").strip())
     jwt_exp_minutes: int = field(default_factory=lambda: int(os.getenv("JWT_EXP_MINUTES", "60")))
     JWT_PRIVATE_KEY: str = field(default_factory=lambda: os.getenv("JWT_PRIVATE_KEY", "").strip())
     JWT_PUBLIC_KEY: str = field(default_factory=lambda: os.getenv("JWT_PUBLIC_KEY", "").strip())

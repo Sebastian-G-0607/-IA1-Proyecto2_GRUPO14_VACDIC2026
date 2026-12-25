@@ -1,0 +1,288 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  medicina-mcp:
+    name: Medicina MCP
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: medicina-mcp
+    env:
+      SWI_HOME_DIR: /usr/lib/swi-prolog
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: medicina-mcp/pyproject.toml
+      - name: Instalar SWI-Prolog y compilador
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends swi-prolog-nox gcc libc6-dev pkg-config
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Pruebas de Prolog
+        run: swipl -g "consult('prolog/pruebas.plt'), run_tests" -t halt
+      - name: Pruebas MCP
+        run: pytest -v
+      - name: Validar compilación
+        run: python -m compileall -q src
+
+  soporte-mcp:
+    name: Soporte MCP
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: soporte-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: soporte-mcp/go.mod
+          cache-dependency-path: soporte-mcp/go.sum
+      - name: Verificar código Go
+        run: go vet ./...
+      - name: Pruebas MCP
+        run: go test -v -race ./...
+      - name: Compilar binario
+        run: go build -o /tmp/soporte-mcp ./cmd/soporte-mcp
+
+  marketing-mcp:
+    name: Marketing MCP
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: marketing-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: marketing-mcp/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Verificar tipos
+        run: npm run typecheck
+      - name: Pruebas unitarias y MCP
+        run: npm test
+      - name: Compilar TypeScript
+        run: npm run build
+
+  base-datos-mcp:
+    name: Base de datos MCP
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: base-datos-mcp
+    env:
+      TEST_POSTGRES_ADMIN_DSN: postgres://postgres:ci_postgres_password@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: base-datos-mcp/go.mod
+          cache-dependency-path: base-datos-mcp/go.sum
+      - name: Verificar código Go
+        run: go vet ./...
+      - name: Pruebas de integración y permisos PostgreSQL
+        run: go test -v -race ./...
+      - name: Compilar binario
+        run: go build -o /tmp/base-datos-mcp ./cmd/base-datos-mcp
+
+  citas-mcp:
+    name: Citas MCP
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: citas
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          TZ: America/Guatemala
+          PGTZ: America/Guatemala
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d citas"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: citas-mcp
+    env:
+      TZ: America/Guatemala
+      PGTZ: America/Guatemala
+      POSTGRES_DB: citas
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ci_postgres_password
+      CITAS_APP_PASSWORD: ci_citas_app_password
+      CITAS_PG_HOST: 127.0.0.1
+      CITAS_PG_PORT: "5432"
+      PGHOST_CONN: 127.0.0.1
+      PGPORT_CONN: "5432"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: citas-mcp/requirements.txt
+      - name: Instalar cliente PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
+      - name: Inicializar base de datos de citas
+        run: |
+          PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f db/oficial/01_esquema.sql
+          PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f db/oficial/02_datos_ejemplo.sql
+          PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f db/oficial/03_verificar.sql
+          PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f citas.sql
+          PGHOST=127.0.0.1 PGPORT=5432 PGPASSWORD="$POSTGRES_PASSWORD" bash docker/init/05-configurar-entorno.sh
+      - name: Pruebas SQL de integridad, RLS y concurrencia
+        run: |
+          PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f tests/datos_prueba.sql
+          PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f tests/01_pruebas_estructura_e_integridad.sql
+          PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f tests/datos_prueba.sql
+          PGPASSWORD="$CITAS_APP_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U robotin_citas -d "$POSTGRES_DB" -f tests/02_pruebas_rls_y_exclusion.sql
+          bash tests/03_prueba_concurrencia.sh
+          PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "TRUNCATE TABLE agenda.cita RESTART IDENTITY;"
+      - name: Instalar dependencias Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Pruebas MCP con calendario simulado
+        run: pytest -v
+      - name: Validar compilación
+        run: python -m compileall -q src
+
+  robotin:
+    name: Robotín Cliente
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: robotin/requirements.txt
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r robotin/requirements.txt
+      - name: Validar compilación
+        run: python -m compileall -q robotin
+      - name: Validar configuración e importaciones
+        run: |
+          python -c "
+          from robotin.config.settings import get_settings
+          from robotin.mcp.client import RobotinMCPClient
+          from robotin.agent.graph import build_robotin_graph
+          from robotin.ui.catalog import humanize_resource
+          from robotin.ui.sidebar import render_sidebar
+          settings = get_settings()
+          for role in ('cliente', 'farmaceutico', 'gerente'):
+              assert settings.get_allowed_cards(role), f'Rol sin tarjetas: {role}'
+          "
+
+  limpieza-datos:
+    name: Limpieza de Datos
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: limpieza-datos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: limpieza-datos/pyproject.toml
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Pruebas de reglas de limpieza
+        run: pytest -v
+      - name: Validar compilación
+        run: python -m compileall -q src
+
+  clasificacion-abandono:
+    name: Clasificación de Abandono
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clasificacion-abandono
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: clasificacion-abandono/pyproject.toml
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Validar compilación e importaciones
+        run: |
+          python -m compileall -q src
+          python -c "import clasificacion_abandono.features, clasificacion_abandono.entrenamiento, clasificacion_abandono.cli"
+
+  docker-build:
+    name: Docker Build (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - medicina-mcp
+          - soporte-mcp
+          - marketing-mcp
+          - base-datos-mcp
+          - citas-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.service }}
+          file: ./${{ matrix.service }}/Dockerfile
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
