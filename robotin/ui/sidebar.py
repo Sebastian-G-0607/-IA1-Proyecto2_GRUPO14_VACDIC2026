@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import html
 import json
-from typing import Any
+from typing import Any, TypeVar
 
 import streamlit as st
 
@@ -15,6 +15,17 @@ from robotin.ui.catalog import (
     humanize_resource,
 )
 from robotin.utils.logger import get_logger
+
+_MCPItemT = TypeVar("_MCPItemT", PromptSpec, ResourceSpec)
+
+
+def _group_by_mcp(items: list[_MCPItemT]) -> dict[str, tuple[str, list[_MCPItemT]]]:
+    groups: dict[str, tuple[str, list[_MCPItemT]]] = {}
+    for item in items:
+        if item.card_key not in groups:
+            groups[item.card_key] = (item.card_label, [])
+        groups[item.card_key][1].append(item)
+    return groups
 
 
 def _resolve_resource_uri(spec: ResourceSpec, values: dict[str, str]) -> tuple[str, list[str]]:
@@ -29,12 +40,14 @@ def _resolve_resource_uri(spec: ResourceSpec, values: dict[str, str]) -> tuple[s
     return resolved, missing
 
 
-def _default_param_placeholder(param_name: str) -> str:
+def _default_param_placeholder(param_name: str, uri_template: str = "") -> str:
+    if param_name == "id" and uri_template.startswith("marketing://segmentos/"):
+        return "ID de segmento (ej. 1)"
     placeholders = {
-        "principio_activo": "Ej. principio activo",
+        "principio_activo": "Ej. paracetamol",
         "id": "ID del documento",
-        "nombre": "Nombre de la vista",
-        "sucursal": "ID de sucursal",
+        "nombre": "Ej. vista_catalogo_publico",
+        "sucursal": "ID de sucursal (ej. 1)",
         "fecha": "YYYY-MM-DD",
     }
     return placeholders.get(param_name, "Ingresa un valor")
@@ -165,22 +178,33 @@ def render_sidebar(
                 else:
                     st.caption("No hay consultas guiadas disponibles para este perfil.")
             else:
+                prompt_groups = _group_by_mcp(prompts)
+                if st.session_state.get("sidebar_prompt_mcp_key") not in prompt_groups:
+                    st.session_state.pop("sidebar_prompt_mcp_key", None)
+                selected_prompt_mcp = st.selectbox(
+                    "Servicio",
+                    options=list(prompt_groups.keys()),
+                    format_func=lambda key: f"{prompt_groups[key][0]} ({len(prompt_groups[key][1])})",
+                    key="sidebar_prompt_mcp_key",
+                )
+                _, mcp_prompts = prompt_groups[selected_prompt_mcp]
                 selected_p_idx = st.selectbox(
                     "Tipo de consulta",
-                    options=list(range(len(prompts))),
-                    format_func=lambda idx: prompts[idx].title,
-                    key="sidebar_guided_prompt_idx",
+                    options=list(range(len(mcp_prompts))),
+                    format_func=lambda idx: mcp_prompts[idx].title,
+                    key=f"sidebar_guided_prompt_idx_{selected_prompt_mcp}",
                 )
-                chosen_prompt = prompts[selected_p_idx]
-                st.caption(f"{chosen_prompt.card_label} — {chosen_prompt.description}")
-                with st.form(f"guided_prompt_form_{selected_p_idx}", clear_on_submit=False, border=False):
+                chosen_prompt = mcp_prompts[selected_p_idx]
+                st.caption(chosen_prompt.description)
+                prompt_form_key = f"{chosen_prompt.card_key}_{chosen_prompt.name}"
+                with st.form(f"guided_prompt_form_{prompt_form_key}", clear_on_submit=False, border=False):
                     raw_args: dict[str, str] = {}
                     for arg_field in chosen_prompt.arguments:
                         raw_args[arg_field.name] = st.text_input(
                             arg_field.label,
                             value="",
                             placeholder=arg_field.placeholder,
-                            key=f"prompt_arg_{selected_p_idx}_{arg_field.name}",
+                            key=f"prompt_arg_{prompt_form_key}_{arg_field.name}",
                         )
                     run_prompt = st.form_submit_button("Enviar a la conversación", width="stretch")
                 if run_prompt:
@@ -229,26 +253,37 @@ def render_sidebar(
                 else:
                     st.caption("No hay documentos de consulta para este perfil.")
             else:
+                resource_groups = _group_by_mcp(resources)
+                if st.session_state.get("sidebar_resource_mcp_key") not in resource_groups:
+                    st.session_state.pop("sidebar_resource_mcp_key", None)
+                selected_resource_mcp = st.selectbox(
+                    "Servicio",
+                    options=list(resource_groups.keys()),
+                    format_func=lambda key: f"{resource_groups[key][0]} ({len(resource_groups[key][1])})",
+                    key="sidebar_resource_mcp_key",
+                )
+                _, mcp_resources = resource_groups[selected_resource_mcp]
                 selected_r_idx = st.selectbox(
                     "Documento",
-                    options=list(range(len(resources))),
-                    format_func=lambda idx: humanize_resource(resources[idx].uri_template)[0],
-                    key="sidebar_resource_idx",
+                    options=list(range(len(mcp_resources))),
+                    format_func=lambda idx: humanize_resource(mcp_resources[idx].uri_template)[0],
+                    key=f"sidebar_resource_idx_{selected_resource_mcp}",
                 )
-                chosen_res = resources[selected_r_idx]
+                chosen_res = mcp_resources[selected_r_idx]
                 res_title, res_desc = humanize_resource(chosen_res.uri_template)
-                st.caption(f"{chosen_res.card_label} — {res_desc}")
+                st.caption(res_desc)
+                res_widget_key = f"{chosen_res.card_key}_{selected_r_idx}"
                 param_values: dict[str, str] = {}
                 for p_name in chosen_res.parameters:
                     param_values[p_name] = st.text_input(
                         humanize_param_name(p_name),
                         value="",
-                        placeholder=_default_param_placeholder(p_name),
-                        key=f"res_param_{selected_r_idx}_{p_name}",
+                        placeholder=_default_param_placeholder(p_name, chosen_res.uri_template),
+                        key=f"res_param_{res_widget_key}_{p_name}",
                     )
                 col_view, col_attach = st.columns(2)
                 with col_view:
-                    if st.button("Consultar", key=f"res_open_{selected_r_idx}", width="stretch"):
+                    if st.button("Consultar", key=f"res_open_{res_widget_key}", width="stretch"):
                         final_uri, missing = _resolve_resource_uri(chosen_res, param_values)
                         if missing:
                             st.warning(f"Completa los campos requeridos: {', '.join(missing)}.")
@@ -276,7 +311,7 @@ def render_sidebar(
                                     tool=f"{chosen_res.card_key}.resource",
                                 )
                 with col_attach:
-                    if st.button("Adjuntar", key=f"res_attach_{selected_r_idx}", width="stretch"):
+                    if st.button("Adjuntar", key=f"res_attach_{res_widget_key}", width="stretch"):
                         final_uri, missing = _resolve_resource_uri(chosen_res, param_values)
                         if missing:
                             st.warning(f"Completa los campos requeridos: {', '.join(missing)}.")
