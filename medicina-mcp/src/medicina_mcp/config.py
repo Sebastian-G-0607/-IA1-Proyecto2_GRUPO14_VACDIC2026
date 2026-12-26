@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     jwt_issuer: str | None = Field(default=None, validation_alias="JWT_ISSUER")
     jwt_audience: str | None = Field(default=None, validation_alias="JWT_AUDIENCE")
 
+    service_jwt_private_key: str | None = Field(default=None, validation_alias="SERVICE_JWT_PRIVATE_KEY")
+    service_jwt_private_key_path: str | None = Field(default=None, validation_alias="SERVICE_JWT_PRIVATE_KEY_PATH")
+    service_jwt_kid: str = Field(default="robotin-mcp-medicina", validation_alias="SERVICE_JWT_KID")
+    service_jwt_issuer: str | None = Field(default=None, validation_alias="SERVICE_JWT_ISSUER")
+    service_jwt_audience: str = Field(default="", validation_alias="SERVICE_JWT_AUDIENCE")
+    service_jwt_ttl_seconds: int = Field(default=300, validation_alias="SERVICE_JWT_TTL_SECONDS")
+
     allowed_origins: str = Field(
         default="http://localhost:*,http://127.0.0.1:*,http://[::1]:*",
         validation_alias="ALLOWED_ORIGINS",
@@ -71,6 +78,28 @@ class Settings(BaseSettings):
 
     prolog_main_path: Path = Field(default=_DEFAULT_PROLOG_MAIN, validation_alias="PROLOG_MAIN_PATH")
 
+    @field_validator("jwt_issuer", "jwt_audience", "service_jwt_issuer", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: str | None) -> str | None:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
+
+    @field_validator("service_jwt_kid", mode="before")
+    @classmethod
+    def _normalize_service_kid(cls, value: str | None) -> str:
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        return "robotin-mcp-medicina"
+
+    @field_validator("service_jwt_audience", mode="before")
+    @classmethod
+    def _normalize_service_audience(cls, value: str | None) -> str:
+        if isinstance(value, str):
+            return value.strip()
+        return ""
+
     def resolve_public_key(self) -> str:
         """Obtiene la clave de verificación según el algoritmo configurado."""
         if self.jwt_algorithm == "RS256":
@@ -85,8 +114,19 @@ class Settings(BaseSettings):
     def resolve_private_key(self) -> str | None:
         """Obtiene la clave privada opcional para firmar tokens de servicio."""
         if self.jwt_algorithm == "RS256":
+            service_key = _load_pem(self.service_jwt_private_key, self.service_jwt_private_key_path)
+            if service_key:
+                return service_key
             return _load_pem(self.jwt_private_key, self.jwt_private_key_path)
         return self.jwt_secret
+
+    def resolve_service_issuer(self) -> str:
+        """Resuelve el claim iss para tokens de servicio salientes."""
+        if self.service_jwt_issuer and self.service_jwt_issuer.strip():
+            return self.service_jwt_issuer.strip()
+        if self.jwt_issuer and self.jwt_issuer.strip() and self.jwt_issuer.strip() != "robotin-mcp-client":
+            return self.jwt_issuer.strip()
+        return "robotin-mcp-medicina"
 
     def parsed_allowed_origins(self) -> list[str]:
         """Lista normalizada de orígenes permitidos."""

@@ -4,8 +4,31 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: robotin-medicina-mcp
-    env_file:
-      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8001
+      MCP_PATH: /mcp
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-RS256}
+      JWT_PUBLIC_KEY_PATH: ${JWT_PUBLIC_KEY_PATH:-/app/keys/public.pem}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      JWT_ISSUER: ${JWT_ISSUER:-robotin-mcp-client}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:*,http://127.0.0.1:*,http://[::1]:*}
+      DB_MCP_URL: ${DB_MCP_URL:-http://host.docker.internal:8004/mcp}
+      DB_MCP_TIMEOUT_SECONDS: ${DB_MCP_TIMEOUT_SECONDS:-10.0}
+      SERVICE_JWT_PRIVATE_KEY_PATH: ${SERVICE_JWT_PRIVATE_KEY_PATH:-/app/keys/service-private.pem}
+      SERVICE_JWT_PRIVATE_KEY: ${SERVICE_JWT_PRIVATE_KEY:-}
+      SERVICE_JWT_KID: ${SERVICE_JWT_KID:-robotin-mcp-medicina}
+      SERVICE_JWT_ISSUER: ${SERVICE_JWT_ISSUER:-robotin-mcp-medicina}
+      SERVICE_JWT_AUDIENCE: ${SERVICE_JWT_AUDIENCE:-}
+      SERVICE_JWT_TTL_SECONDS: ${SERVICE_JWT_TTL_SECONDS:-300}
+      JWT_PRIVATE_KEY_PATH: ${JWT_PRIVATE_KEY_PATH:-}
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
+      DB_MCP_SERVICE_TOKEN: ${DB_MCP_SERVICE_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./keys:/app/keys:ro
     ports:
       - "8001:8001"
     restart: unless-stopped

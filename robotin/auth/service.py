@@ -250,25 +250,26 @@ class AuthService:
             "role": user.rol,
             "cliente_id": user.cliente_id,
             "sucursal_id": user.sucursal_id,
-            "exp": exp_ts,
-            "iat": iat_ts,
             "iss": self.settings.jwt_issuer,
-            "jti": str(uuid.uuid4()),
+            "aud": self.settings.jwt_audience,
+            "iat": iat_ts,
             "nbf": iat_ts,
+            "exp": exp_ts,
+            "jti": str(uuid.uuid4()),
         }
         headers = {
             "alg": "RS256",
             "typ": "JWT",
+            "kid": self.settings.jwt_kid,
         }
         return jwt.encode(payload, self._private_key_pem, algorithm="RS256", headers=headers)
 
     def verify_token(self, token: str) -> dict[str, Any]:
-        return jwt.decode(
-            token,
-            self._public_key_pem,
-            algorithms=["RS256"],
-            issuer=self.settings.jwt_issuer,
-            options={
+        decode_kwargs: dict[str, Any] = {
+            "algorithms": ["RS256"],
+            "issuer": self.settings.jwt_issuer,
+            "options": {
+                "verify_aud": bool(self.settings.jwt_audience),
                 "require": [
                     "sub",
                     "username",
@@ -278,9 +279,12 @@ class AuthService:
                     "iss",
                     "jti",
                     "nbf",
-                ]
+                ],
             },
-        )
+        }
+        if self.settings.jwt_audience:
+            decode_kwargs["audience"] = self.settings.jwt_audience
+        return jwt.decode(token, self._public_key_pem, **decode_kwargs)
 
     def restore_session(self, token: str) -> AuthSession | None:
         if not token or not token.strip():

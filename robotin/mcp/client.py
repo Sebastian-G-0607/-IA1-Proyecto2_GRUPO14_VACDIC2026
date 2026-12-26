@@ -65,6 +65,7 @@ class PromptArgField:
     name: str
     label: str
     placeholder: str
+    required: bool = True
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ PROMPT_CATALOG_METADATA: dict[str, tuple[str, str, list[PromptArgField]]] = {
         [
             PromptArgField("sintomas", "Síntomas principales", "Describe los síntomas y duración"),
             PromptArgField("edad", "Edad del paciente", "Ej. 35"),
-            PromptArgField("alergias", "Alergias conocidas", "Ej. Ninguna o especificar"),
+            PromptArgField("sucursal", "Sucursal a consultar", "Ej. Sucursal Zona 10"),
         ],
     ),
     "revisar_tratamiento": (
@@ -92,15 +93,13 @@ PROMPT_CATALOG_METADATA: dict[str, tuple[str, str, list[PromptArgField]]] = {
         "Analiza seguridad farmacológica e interacciones entre medicamentos concomitantes.",
         [
             PromptArgField("medicamentos_actuales", "Medicamentos actuales", "Lista de medicamentos separados por coma"),
-            PromptArgField("condicion", "Condición clínica", "Diagnóstico o condición relevante"),
         ],
     ),
     "atencion_cliente": (
         "Atención comercial a cliente",
         "Orienta sobre disponibilidad, precios vigentes y políticas de servicio.",
         [
-            PromptArgField("consulta_cliente", "Solicitud del cliente", "Describe la consulta comercial"),
-            PromptArgField("sucursal", "Sucursal de referencia", "ID de sucursal"),
+            PromptArgField("pregunta", "Pregunta del cliente", "Consulta sobre precios, productos o políticas"),
         ],
     ),
     "comparar_productos": (
@@ -115,39 +114,46 @@ PROMPT_CATALOG_METADATA: dict[str, tuple[str, str, list[PromptArgField]]] = {
         "Diseño de campaña comercial",
         "Construye propuestas promocionales basadas en segmentos de clientes.",
         [
-            PromptArgField("objetivo", "Objetivo de campaña", "Objetivo comercial de la campaña"),
-            PromptArgField("presupuesto_estimado", "Alcance o descuento máximo", "Presupuesto o límite de descuento"),
+            PromptArgField("mes", "Mes del plan", "Ej. Enero 2027"),
         ],
     ),
     "explicar_segmentacion": (
         "Explicación ejecutiva de segmentación",
         "Resume hallazgos de clústeres de clientes para toma de decisiones gerenciales.",
-        [
-            PromptArgField("numero_segmentos", "Cantidad de segmentos (k)", "Número de segmentos"),
-        ],
+        [],
     ),
     "plan_de_retencion": (
         "Plan de retención por riesgo de abandono",
         "Identifica clientes con alta probabilidad de abandono y sugiere acciones preventivas.",
         [
-            PromptArgField("umbral_riesgo", "Umbral de riesgo (0 a 1)", "Ej. 0.70"),
+            PromptArgField(
+                "segmento_id",
+                "ID de segmento (opcional, 1..k)",
+                "Dejar vacío para evaluar todos",
+                required=False,
+            ),
         ],
     ),
     "pregunta_a_sql": (
         "Consulta analítica asistida por vistas",
         "Traduce una pregunta operativa a una consulta SELECT sobre las vistas autorizadas.",
         [
-            PromptArgField("pregunta_negocio", "Pregunta a responder", "Describe la pregunta analítica"),
-            PromptArgField("vista_objetivo", "Vista sugerida (opcional)", "Nombre de vista SQL"),
+            PromptArgField(
+                "pregunta",
+                "Pregunta de negocio",
+                "Describe la pregunta a responder con datos de la farmacia",
+            ),
         ],
     ),
     "agendar_guiado": (
         "Agendamiento guiado de servicio clínico",
         "Verifica disponibilidad de horarios y prepara el registro de cita con confirmación.",
         [
-            PromptArgField("servicio", "Servicio clínico", "Nombre del servicio clínico"),
-            PromptArgField("sucursal", "Sucursal (ID)", "ID de sucursal"),
-            PromptArgField("fecha_preferida", "Fecha deseada (YYYY-MM-DD)", "YYYY-MM-DD"),
+            PromptArgField(
+                "servicio",
+                "Servicio clínico",
+                "Ej. vacunacion, presion, glucosa, asesoria",
+            ),
         ],
     ),
     "resumen_agenda": (
@@ -415,6 +421,36 @@ class RobotinMCPClient:
                         texts.append(str(text_val))
                 return "\n".join(texts) if texts else str(result)
 
+    def _sanitize_prompt_arguments(self, prompt_name: str, arguments: dict[str, str]) -> dict[str, str]:
+        meta = PROMPT_CATALOG_METADATA.get(prompt_name)
+        if meta is None:
+            return {k: str(v).strip() for k, v in arguments.items()}
+
+        fields = meta[2]
+        field_map = {f.name: f for f in fields}
+        sanitized: dict[str, str] = {}
+        missing: list[str] = []
+
+        for field_spec in fields:
+            raw_val = arguments.get(field_spec.name)
+            val = "" if raw_val is None else str(raw_val).strip()
+            if not val:
+                if field_spec.required:
+                    missing.append(field_spec.label)
+                continue
+            sanitized[field_spec.name] = val
+
+        for key, raw_val in arguments.items():
+            if key in field_map:
+                continue
+            val = "" if raw_val is None else str(raw_val).strip()
+            if val:
+                sanitized[key] = val
+
+        if missing:
+            raise ValueError(f"Completa los campos requeridos: {', '.join(missing)}.")
+        return sanitized
+
     def render_prompt(self, card_key: str, prompt_name: str, arguments: dict[str, str]) -> str:
         card = next((c for c in self._card_states if c.key == card_key), None)
         if card is None or prompt_name not in card.prompt_names:
@@ -423,7 +459,8 @@ class RobotinMCPClient:
             raise ConnectionError(
                 f"El servicio {card.label} no está conectado ({card.status_text})."
             )
+        sanitized_args = self._sanitize_prompt_arguments(prompt_name, arguments)
         try:
-            return run_async_sync(self._fetch_remote_prompt(card_key, prompt_name, arguments))
+            return run_async_sync(self._fetch_remote_prompt(card_key, prompt_name, sanitized_args))
         except Exception as exc:
             raise ConnectionError(f"No fue posible obtener la plantilla '{prompt_name}': {exc}") from exc

@@ -19,6 +19,7 @@ DEFAULT_ALLOWED_ORIGINS = (
     "http://127.0.0.1:8501",
 )
 DEFAULT_JWT_ISSUER = "robotin-mcp-client"
+DEFAULT_JWT_LEEWAY_SECONDS = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,7 +149,8 @@ def cargar_configuracion() -> ConfiguracionServidor:
     mcp_port = int(os.getenv("MCP_PORT", "8005"))
     pg_port = int(os.getenv("CITAS_PG_PORT", "5432"))
 
-    leeway = int(os.getenv("JWT_LEEWAY_SECONDS", "0"))
+    raw_leeway = os.getenv("JWT_LEEWAY_SECONDS", "").strip()
+    leeway = int(raw_leeway) if raw_leeway else DEFAULT_JWT_LEEWAY_SECONDS
     if leeway < 0:
         raise ValueError("JWT_LEEWAY_SECONDS no puede ser negativo.")
 

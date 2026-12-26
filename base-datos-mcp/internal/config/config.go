@@ -48,10 +48,16 @@ type Config struct {
 	MCPPath          string
 	JSONResponse     bool
 	AllowedOrigins   []string
-	JWTAlgorithm     string
-	JWTPublicKey     string
-	JWTPublicKeyPath string
-	JWTIssuers       []string
+	JWTAlgorithm              string
+	JWTPublicKey              string
+	JWTPublicKeyPath          string
+	JWTPublicKeyRobotin       string
+	JWTPublicKeyRobotinPath   string
+	JWTPublicKeyMarketing     string
+	JWTPublicKeyMarketingPath string
+	JWTPublicKeyMedicina      string
+	JWTPublicKeyMedicinaPath  string
+	JWTIssuers                []string
 	JWTAudience      string
 	JWTLeeway        time.Duration
 	DB               DBConfig
@@ -65,10 +71,16 @@ func Load() (Config, error) {
 		MCPPath:          envOr("MCP_PATH", "/mcp"),
 		JSONResponse:     envBool("MCP_JSON_RESPONSE", true),
 		AllowedOrigins:   splitCSV(envOr("ALLOWED_ORIGINS", "http://localhost:*,http://127.0.0.1:*,http://[::1]:*")),
-		JWTAlgorithm:     strings.ToUpper(envOr("JWT_ALGORITHM", "RS256")),
-		JWTPublicKey:     os.Getenv("JWT_PUBLIC_KEY"),
-		JWTPublicKeyPath: strings.TrimSpace(os.Getenv("JWT_PUBLIC_KEY_PATH")),
-		JWTIssuers:       splitCSV(os.Getenv("JWT_ISSUER")),
+		JWTAlgorithm:              strings.ToUpper(envOr("JWT_ALGORITHM", "RS256")),
+		JWTPublicKey:              os.Getenv("JWT_PUBLIC_KEY"),
+		JWTPublicKeyPath:          strings.TrimSpace(os.Getenv("JWT_PUBLIC_KEY_PATH")),
+		JWTPublicKeyRobotin:       os.Getenv("JWT_PUBLIC_KEY_ROBOTIN"),
+		JWTPublicKeyRobotinPath:   strings.TrimSpace(os.Getenv("JWT_PUBLIC_KEY_ROBOTIN_PATH")),
+		JWTPublicKeyMarketing:     os.Getenv("JWT_PUBLIC_KEY_MARKETING"),
+		JWTPublicKeyMarketingPath: strings.TrimSpace(os.Getenv("JWT_PUBLIC_KEY_MARKETING_PATH")),
+		JWTPublicKeyMedicina:      os.Getenv("JWT_PUBLIC_KEY_MEDICINA"),
+		JWTPublicKeyMedicinaPath:  strings.TrimSpace(os.Getenv("JWT_PUBLIC_KEY_MEDICINA_PATH")),
+		JWTIssuers:                splitCSV(os.Getenv("JWT_ISSUER")),
 		JWTAudience:      strings.TrimSpace(os.Getenv("JWT_AUDIENCE")),
 		JWTLeeway:        time.Duration(envInt("JWT_LEEWAY_SECONDS", 30)) * time.Second,
 		DB: DBConfig{
@@ -111,8 +123,17 @@ func Load() (Config, error) {
 	if cfg.DB.MaxSQLLength < 1 {
 		return Config{}, fmt.Errorf("DB_MAX_SQL_LENGTH debe ser mayor que cero")
 	}
-	if _, err := cfg.ResolvePublicKey(); err != nil {
+	if cfg.HasDefaultPublicKey() {
+		if _, err := cfg.ResolvePublicKey(); err != nil {
+			return Config{}, err
+		}
+	}
+	keysByKID, err := cfg.ResolvePublicKeysByKID()
+	if err != nil {
 		return Config{}, err
+	}
+	if !cfg.HasDefaultPublicKey() && len(keysByKID) == 0 {
+		return Config{}, fmt.Errorf("se requiere JWT_PUBLIC_KEY o JWT_PUBLIC_KEY_PATH para validar JWT RS256")
 	}
 	return cfg, nil
 }
@@ -137,20 +158,62 @@ func loadRoleConfigs() map[string]RoleDBConfig {
 	}
 }
 
+// HasDefaultPublicKey indica si existe una clave pública por defecto configurada.
+func (c Config) HasDefaultPublicKey() bool {
+	return strings.TrimSpace(c.JWTPublicKey) != "" || strings.TrimSpace(c.JWTPublicKeyPath) != ""
+}
+
 // ResolvePublicKey devuelve la clave pública PEM para verificar los JWT RS256.
 func (c Config) ResolvePublicKey() ([]byte, error) {
-	if strings.TrimSpace(c.JWTPublicKey) != "" {
-		normalized := strings.ReplaceAll(c.JWTPublicKey, `\n`, "\n")
-		return []byte(strings.TrimSpace(normalized)), nil
+	pemBytes, ok, err := resolvePEM(c.JWTPublicKey, c.JWTPublicKeyPath, "JWT_PUBLIC_KEY_PATH")
+	if err != nil {
+		return nil, err
 	}
-	if strings.TrimSpace(c.JWTPublicKeyPath) != "" {
-		raw, err := os.ReadFile(strings.TrimSpace(c.JWTPublicKeyPath))
+	if !ok {
+		return nil, fmt.Errorf("se requiere JWT_PUBLIC_KEY o JWT_PUBLIC_KEY_PATH para validar JWT RS256")
+	}
+	return pemBytes, nil
+}
+
+// ResolvePublicKeysByKID devuelve las claves públicas PEM configuradas por kid.
+func (c Config) ResolvePublicKeysByKID() (map[string][]byte, error) {
+	keys := make(map[string][]byte)
+
+	if pemBytes, ok, err := resolvePEM(c.JWTPublicKeyRobotin, c.JWTPublicKeyRobotinPath, "JWT_PUBLIC_KEY_ROBOTIN_PATH"); err != nil {
+		return nil, err
+	} else if ok {
+		keys["robotin-mcp-client"] = pemBytes
+	}
+
+	if pemBytes, ok, err := resolvePEM(c.JWTPublicKeyMarketing, c.JWTPublicKeyMarketingPath, "JWT_PUBLIC_KEY_MARKETING_PATH"); err != nil {
+		return nil, err
+	} else if ok {
+		keys["robotin-mcp-marketing"] = pemBytes
+	}
+
+	if pemBytes, ok, err := resolvePEM(c.JWTPublicKeyMedicina, c.JWTPublicKeyMedicinaPath, "JWT_PUBLIC_KEY_MEDICINA_PATH"); err != nil {
+		return nil, err
+	} else if ok {
+		keys["robotin-mcp-medicina"] = pemBytes
+		keys["medicina-mcp"] = pemBytes
+	}
+
+	return keys, nil
+}
+
+func resolvePEM(inline, path, envPathName string) ([]byte, bool, error) {
+	if strings.TrimSpace(inline) != "" {
+		normalized := strings.ReplaceAll(inline, `\n`, "\n")
+		return []byte(strings.TrimSpace(normalized)), true, nil
+	}
+	if strings.TrimSpace(path) != "" {
+		raw, err := os.ReadFile(strings.TrimSpace(path))
 		if err != nil {
-			return nil, fmt.Errorf("no se pudo leer JWT_PUBLIC_KEY_PATH: %w", err)
+			return nil, false, fmt.Errorf("no se pudo leer %s: %w", envPathName, err)
 		}
-		return raw, nil
+		return raw, true, nil
 	}
-	return nil, fmt.Errorf("se requiere JWT_PUBLIC_KEY o JWT_PUBLIC_KEY_PATH para validar JWT RS256")
+	return nil, false, nil
 }
 
 // RoleDBConfigFor devuelve la configuración de base de datos de un rol.

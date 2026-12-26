@@ -44,9 +44,22 @@ def _format_confirmation_question(actions: list[dict[str, Any]]) -> str:
         if tool_name == "agendar_cita":
             args = action.get("args", {})
             servicio = args.get("servicio", "servicio clínico")
-            fecha = args.get("fecha", "")
-            hora = args.get("hora", "")
-            return f"¿Confirmas agendar la cita de {servicio} para el {fecha} a las {hora}?"
+            sucursal = args.get("sucursal", "")
+            inicio = args.get("inicio", "")
+            if not inicio:
+                fecha = args.get("fecha", "")
+                hora = args.get("hora", "")
+                if fecha and hora:
+                    inicio = f"{fecha} a las {hora}"
+                else:
+                    inicio = fecha or hora
+            if inicio and sucursal:
+                return f"¿Confirmas agendar la cita de {servicio} en la sucursal {sucursal} para {inicio}?"
+            if inicio:
+                return f"¿Confirmas agendar la cita de {servicio} para {inicio}?"
+            if sucursal:
+                return f"¿Confirmas agendar la cita de {servicio} en la sucursal {sucursal}?"
+            return f"¿Confirmas agendar la cita de {servicio}?"
         if tool_name == "cancelar_cita":
             folio = action.get("args", {}).get("cita_id", "")
             return f"¿Confirmas cancelar la cita con folio {folio}?"
