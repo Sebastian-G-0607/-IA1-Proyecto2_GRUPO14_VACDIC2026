@@ -25,6 +25,7 @@ jobs:
         working-directory: medicina-mcp
     env:
       SWI_HOME_DIR: /usr/lib/swi-prolog
+      CFLAGS: -std=gnu17 -Wno-incompatible-pointer-types
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
