@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from robotin_pipeline.config import ConfiguracionPipeline
+from robotin_pipeline.etapa_limpieza import ejecutar_etapa_limpieza
+from robotin_pipeline.etapa_pronostico import ejecutar_etapa_pronostico
 
 ORDEN_ETAPAS: tuple[str, ...] = (
     "limpieza",
@@ -63,6 +65,13 @@ def _ejecutar_etapa(
     return salida
 
 
+def _etapas_por_defecto() -> dict[str, Callable[[ConfiguracionPipeline, dict[str, Any]], tuple[Any, dict[str, Any]]]]:
+    return {
+        "limpieza": lambda cfg, _res: ejecutar_etapa_limpieza(cfg),
+        "pronostico": lambda cfg, res: ejecutar_etapa_pronostico(res["limpieza"].tablas_limpias, cfg),
+    }
+
+
 def ejecutar_pipeline(
     config: ConfiguracionPipeline,
     *,
@@ -74,15 +83,12 @@ def ejecutar_pipeline(
     etapas: list[ResultadoEtapa] = []
     resultados: dict[str, Any] = {}
 
-    if etapas_personalizadas is None:
-        raise NotImplementedError(
-            "Las etapas productivas del pipeline se integran progresivamente en las siguientes etapas."
-        )
+    mapa_etapas = etapas_personalizadas if etapas_personalizadas is not None else _etapas_por_defecto()
 
     for nombre in ORDEN_ETAPAS:
-        if nombre not in etapas_personalizadas:
+        if nombre not in mapa_etapas:
             continue
-        fn = etapas_personalizadas[nombre]
+        fn = mapa_etapas[nombre]
         _ejecutar_etapa(nombre, lambda f=fn: f(config, resultados), resultados, etapas)
 
     return ResultadoPipeline(
