@@ -11,6 +11,8 @@ from robotin_pipeline.etapa_abandono import ejecutar_etapa_abandono
 from robotin_pipeline.etapa_limpieza import ejecutar_etapa_limpieza
 from robotin_pipeline.etapa_pronostico import ejecutar_etapa_pronostico
 from robotin_pipeline.etapa_reglas import ejecutar_etapa_reglas
+from robotin_pipeline.publicador import publicar_modelos_atomico
+from robotin_pipeline.reportes import generar_reportes_pipeline
 
 ORDEN_ETAPAS: tuple[str, ...] = (
     "limpieza",
@@ -67,13 +69,39 @@ def _ejecutar_etapa(
     return salida
 
 
-def _etapas_por_defecto() -> dict[str, Callable[[ConfiguracionPipeline, dict[str, Any]], tuple[Any, dict[str, Any]]]]:
-    return {
+def _etapas_por_defecto(
+    config: ConfiguracionPipeline,
+    etapas_acumuladas: list[ResultadoEtapa],
+) -> dict[str, Callable[[ConfiguracionPipeline, dict[str, Any]], tuple[Any, dict[str, Any]]]]:
+    mapa: dict[str, Callable[[ConfiguracionPipeline, dict[str, Any]], tuple[Any, dict[str, Any]]]] = {
         "limpieza": lambda cfg, _res: ejecutar_etapa_limpieza(cfg),
         "pronostico": lambda cfg, res: ejecutar_etapa_pronostico(res["limpieza"].tablas_limpias, cfg),
         "abandono": lambda cfg, res: ejecutar_etapa_abandono(res["limpieza"].tablas_limpias, cfg),
         "reglas": lambda cfg, res: ejecutar_etapa_reglas(res["limpieza"].tablas_limpias, cfg),
     }
+    if config.publicar_modelos:
+        mapa["publicacion"] = lambda cfg, res: publicar_modelos_atomico(
+            cfg.models_dir,
+            res["abandono"],
+            res["reglas"],
+        )
+    if config.generar_reportes:
+        mapa["reportes"] = lambda cfg, res: generar_reportes_pipeline(
+            cfg,
+            res["limpieza"],
+            res["pronostico"],
+            res["abandono"],
+            res["reglas"],
+            [
+                {
+                    "nombre": etapa.nombre,
+                    "estado": etapa.estado,
+                    "duracion_segundos": etapa.duracion_segundos,
+                }
+                for etapa in etapas_acumuladas
+            ],
+        )
+    return mapa
 
 
 def ejecutar_pipeline(
@@ -87,7 +115,11 @@ def ejecutar_pipeline(
     etapas: list[ResultadoEtapa] = []
     resultados: dict[str, Any] = {}
 
-    mapa_etapas = etapas_personalizadas if etapas_personalizadas is not None else _etapas_por_defecto()
+    mapa_etapas = (
+        etapas_personalizadas
+        if etapas_personalizadas is not None
+        else _etapas_por_defecto(config, etapas)
+    )
 
     for nombre in ORDEN_ETAPAS:
         if nombre not in mapa_etapas:
