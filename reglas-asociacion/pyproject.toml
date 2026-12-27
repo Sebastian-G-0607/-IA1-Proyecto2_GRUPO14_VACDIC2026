@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reglas-asociacion"
+version = "1.0.0"
+description = "Módulo 12: Minería de reglas de asociación, evaluación temporal, filtros de negocio y exportación JSON para Marketing MCP."
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.2.0,<3.0.0",
+    "numpy>=1.26.0,<3.0.0",
+    "mlxtend>=0.23.1,<1.0.0",
+    "psycopg[binary]>=3.2.0,<4.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0,<9.0.0",
+]
+
+[project.scripts]
+reglas-asociacion = "reglas_asociacion.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
