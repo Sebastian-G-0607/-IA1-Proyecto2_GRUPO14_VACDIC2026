@@ -6,9 +6,8 @@ import { AuthError, JwtVerifier } from './auth/verifier.js';
 import type { AppConfig } from './config/env.js';
 import { McpDbClient } from './db/mcpDbClient.js';
 import { DbMarketingRepository } from './db/repository.js';
-import { AssociationRulesService } from './domain/associationRules.js';
-import { ChurnModelService } from './domain/churnModel.js';
 import { ClusteringService } from './domain/clustering.js';
+import { ModelRegistry } from './domain/modelRegistry.js';
 import { createScopedMcpServer, type MarketingServices } from './mcp/serverFactory.js';
 
 export interface MarketingRuntime {
@@ -16,12 +15,13 @@ export interface MarketingRuntime {
   signer: ServiceJwtSigner;
   dbClient: McpDbClient;
   repository: DbMarketingRepository;
+  modelRegistry: ModelRegistry;
   services: MarketingServices;
   unsubscribeDbChanges: () => void;
 }
 
 export async function bootstrapMarketingRuntime(config: AppConfig): Promise<MarketingRuntime> {
-  const [verifier, signer, churnModel] = await Promise.all([
+  const [verifier, signer, modelRegistry] = await Promise.all([
     JwtVerifier.fromPem({
       publicKeyPem: config.jwtPublicKeyPem,
       issuers: config.jwtIssuers,
@@ -34,10 +34,8 @@ export async function bootstrapMarketingRuntime(config: AppConfig): Promise<Mark
       audience: config.serviceJwtAudience,
       ttlSeconds: config.serviceJwtTtlSeconds,
     }),
-    ChurnModelService.loadFromDir(config.modelsDir),
+    ModelRegistry.create(config.modelsDir),
   ]);
-
-  const associationRules = AssociationRulesService.loadFromDir(config.modelsDir);
 
   const dbClient = new McpDbClient({
     url: config.dbMcpUrl,
@@ -58,8 +56,12 @@ export async function bootstrapMarketingRuntime(config: AppConfig): Promise<Mark
   const services: MarketingServices = {
     repository,
     clustering,
-    churnModel,
-    associationRules,
+    get churnModel() {
+      return modelRegistry.getSnapshot().churnModel;
+    },
+    get associationRules() {
+      return modelRegistry.getSnapshot().associationRules;
+    },
   };
 
   return {
@@ -67,6 +69,7 @@ export async function bootstrapMarketingRuntime(config: AppConfig): Promise<Mark
     signer,
     dbClient,
     repository,
+    modelRegistry,
     services,
     unsubscribeDbChanges,
   };
@@ -123,7 +126,15 @@ export function createMarketingHttpApp(
 
     try {
       const claims = getRequestClaims(res);
-      mcpServer = createScopedMcpServer(claims, runtime.services);
+      await runtime.modelRegistry.ensureFresh();
+      const snapshot = runtime.modelRegistry.getSnapshot();
+      const requestServices: MarketingServices = {
+        repository: runtime.services.repository,
+        clustering: runtime.services.clustering,
+        churnModel: snapshot.churnModel,
+        associationRules: snapshot.associationRules,
+      };
+      mcpServer = createScopedMcpServer(claims, requestServices);
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: config.mcpJsonResponse,

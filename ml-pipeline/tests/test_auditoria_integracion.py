@@ -120,9 +120,15 @@ def test_reportes_y_artefactos_no_exponen_datos_personales_ni_credenciales(tmp_p
     )
     res = ejecutar_pipeline(cfg)
 
-    # Verificar manifest atomico y hashes SHA-256
+    # Verificar manifest atomico, directorio inmutable de version y hashes SHA-256
     manifest = json.loads((models_dir / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["release_id"]
+    assert manifest["release_dir"].startswith("releases/")
+    release_dir = models_dir / manifest["release_dir"]
+    assert (release_dir / "abandono" / "model.onnx").is_file()
+    assert (release_dir / "abandono" / "metrics.json").is_file()
+    assert (release_dir / "reglas" / "rules.json").is_file()
+    assert (release_dir / "reglas" / "metrics.json").is_file()
     assert len(manifest["abandono"]["model_sha256"]) == 64
     assert len(manifest["reglas"]["rules_sha256"]) == 64
 

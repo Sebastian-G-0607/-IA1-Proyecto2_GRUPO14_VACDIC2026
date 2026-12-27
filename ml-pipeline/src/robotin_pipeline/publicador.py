@@ -1,4 +1,4 @@
-"""Validacion de contratos de Marketing y publicacion atomica de artefactos."""
+"""Validacion de contratos de Marketing y publicacion atomica versionada de artefactos."""
 
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ class ResultadoPublicacion:
     ruta_reglas_json: Path
     ruta_reglas_metrics: Path
     ruta_manifest: Path
+    ruta_release_dir: Path
     release_id: str
 
 
@@ -188,14 +189,32 @@ def _escribir_archivo_atomico(destino: Path, contenido: bytes) -> None:
             tmp_path.unlink(missing_ok=True)
 
 
+def _podar_releases_antiguos(releases_root: Path, conservar_id: str, max_conservados: int) -> None:
+    if max_conservados < 1 or not releases_root.is_dir():
+        return
+    directorios = sorted(
+        (
+            d
+            for d in releases_root.iterdir()
+            if d.is_dir() and not d.name.startswith(".") and d.name != conservar_id
+        ),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    permitidos_previos = max(0, max_conservados - 1)
+    for antiguo in directorios[permitidos_previos:]:
+        shutil.rmtree(antiguo, ignore_errors=True)
+
+
 def publicar_modelos_atomico(
     models_dir: Path,
     resultado_abandono: ResultadoEtapaAbandono,
     resultado_reglas: ResultadoEtapaReglas,
     *,
     hook_pre_swap: Callable[[Path], None] | None = None,
+    max_releases_conservados: int = 2,
 ) -> tuple[ResultadoPublicacion, dict[str, Any]]:
-    """Valida todos los artefactos en staging y publica de forma atomica con manifest.json y rollback."""
+    """Publica una version inmutable completa en releases/<id> y conmuta manifest.json atomicamente."""
     # 1. Validacion estricta previa en memoria (si falla, no toca disco)
     validar_contrato_abandono(resultado_abandono.onnx_bytes, resultado_abandono.metrics_payload)
     try:
@@ -205,56 +224,65 @@ def publicar_modelos_atomico(
 
     destino = Path(models_dir).resolve()
     destino.mkdir(parents=True, exist_ok=True)
+    releases_root = destino / "releases"
+    releases_root.mkdir(parents=True, exist_ok=True)
+
     abandono_dest = destino / "abandono"
     reglas_dest = destino / "reglas"
 
     release_id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+    release_rel = f"releases/{release_id}"
+    release_dir = releases_root / release_id
 
-    archivos_nuevos: dict[Path, bytes] = {
-        abandono_dest / "model.onnx": bytes(resultado_abandono.onnx_bytes),
-        abandono_dest / "metrics.json": (
+    payloads_relativos: dict[str, bytes] = {
+        "abandono/model.onnx": bytes(resultado_abandono.onnx_bytes),
+        "abandono/metrics.json": (
             json.dumps(resultado_abandono.metrics_payload, indent=2, ensure_ascii=False) + "\n"
         ).encode("utf-8"),
-        abandono_dest / "clientes_en_riesgo.json": (
+        "abandono/clientes_en_riesgo.json": (
             json.dumps(resultado_abandono.clientes_en_riesgo, indent=2, ensure_ascii=False) + "\n"
         ).encode("utf-8"),
-        reglas_dest / "rules.json": (
+        "reglas/rules.json": (
             json.dumps(resultado_reglas.rules_payload, indent=2, ensure_ascii=False) + "\n"
         ).encode("utf-8"),
-        reglas_dest / "metrics.json": (
+        "reglas/metrics.json": (
             json.dumps(resultado_reglas.metrics_payload, indent=2, ensure_ascii=False) + "\n"
         ).encode("utf-8"),
     }
 
     manifest_payload = {
         "release_id": release_id,
+        "release_dir": release_rel,
         "publicado_utc": datetime.now(timezone.utc).isoformat(),
         "abandono": {
             "version": resultado_abandono.metrics_payload["version"],
             "fecha_corte": resultado_abandono.metrics_payload["fecha_corte"],
             "clasificador": resultado_abandono.metrics_payload["clasificador"],
-            "model_sha256": _sha256_bytes(archivos_nuevos[abandono_dest / "model.onnx"]),
-            "metrics_sha256": _sha256_bytes(archivos_nuevos[abandono_dest / "metrics.json"]),
+            "model_sha256": _sha256_bytes(payloads_relativos["abandono/model.onnx"]),
+            "metrics_sha256": _sha256_bytes(payloads_relativos["abandono/metrics.json"]),
         },
         "reglas": {
             "version": resultado_reglas.metrics_payload["version"],
             "fecha_corte": resultado_reglas.metrics_payload["fecha_corte"],
             "algoritmo": resultado_reglas.metrics_payload["algoritmo"],
-            "rules_sha256": _sha256_bytes(archivos_nuevos[reglas_dest / "rules.json"]),
-            "metrics_sha256": _sha256_bytes(archivos_nuevos[reglas_dest / "metrics.json"]),
+            "rules_sha256": _sha256_bytes(payloads_relativos["reglas/rules.json"]),
+            "metrics_sha256": _sha256_bytes(payloads_relativos["reglas/metrics.json"]),
         },
     }
     manifest_bytes = (json.dumps(manifest_payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     ruta_manifest = destino / "manifest.json"
 
-    staging_dir = Path(tempfile.mkdtemp(prefix=".staging_models_", dir=destino))
+    staging_dir = Path(tempfile.mkdtemp(prefix=".staging_release_", dir=releases_root))
+    archivos_compat: dict[Path, bytes] = {
+        destino / rel: contenido for rel, contenido in payloads_relativos.items()
+    }
     respaldo_previo: dict[Path, bytes | None] = {}
-    archivos_escritos: list[Path] = []
+    archivos_compat_escritos: list[Path] = []
+    release_publicado = False
 
     try:
-        # 2. Escribir y revalidar el conjunto completo en staging
-        for ruta_final, payload in archivos_nuevos.items():
-            rel = ruta_final.relative_to(destino)
+        # 2. Escribir y revalidar el paquete completo en staging dentro de releases/
+        for rel, payload in payloads_relativos.items():
             _escribir_bytes_fsync(staging_dir / rel, payload)
 
         validar_contrato_abandono(
@@ -269,37 +297,44 @@ def publicar_modelos_atomico(
         if hook_pre_swap is not None:
             hook_pre_swap(staging_dir)
 
-        # 3. Respaldar versiones actuales en memoria (sin eliminar directorios activos)
-        for ruta_final in [*archivos_nuevos.keys(), ruta_manifest]:
+        # 3. Promover staging al directorio inmutable releases/<release_id>
+        os.replace(staging_dir, release_dir)
+        release_publicado = True
+
+        # 4. Respaldar y actualizar copias de compatibilidad en raiz (models/abandono, models/reglas)
+        for ruta_final in [*archivos_compat.keys(), ruta_manifest]:
             respaldo_previo[ruta_final] = ruta_final.read_bytes() if ruta_final.is_file() else None
 
-        # 4. Reemplazo atomico por archivo sin dejar directorios inexistentes en ningun instante
-        for ruta_final, payload in archivos_nuevos.items():
+        for ruta_final, payload in archivos_compat.items():
             _escribir_archivo_atomico(ruta_final, payload)
-            archivos_escritos.append(ruta_final)
+            archivos_compat_escritos.append(ruta_final)
 
-        # 5. Confirmacion final mediante manifest.json atomico
+        # 5. Punto unico de activacion atomica: manifest.json apuntando al directorio inmutable
         _escribir_archivo_atomico(ruta_manifest, manifest_bytes)
-        archivos_escritos.append(ruta_manifest)
+        archivos_compat_escritos.append(ruta_manifest)
 
-        # 6. Limpiar artefacto legado incompatible solo tras confirmar la nueva version
+        # 6. Limpiar artefacto legado incompatible y podar releases antiguos ya fuera de uso
         legado_onnx = abandono_dest / "modelo_abandono.onnx"
         if legado_onnx.is_file():
             legado_onnx.unlink(missing_ok=True)
+        _podar_releases_antiguos(releases_root, release_id, max_releases_conservados)
     except Exception as exc:
-        # Rollback integro de todos los archivos modificados
-        for ruta_mod in reversed(archivos_escritos):
+        # Rollback integro de copias en raiz y eliminacion del release fallido
+        for ruta_mod in reversed(archivos_compat_escritos):
             previo = respaldo_previo.get(ruta_mod)
             if previo is None:
                 ruta_mod.unlink(missing_ok=True)
             else:
                 _escribir_archivo_atomico(ruta_mod, previo)
 
+        if release_publicado and release_dir.exists():
+            shutil.rmtree(release_dir, ignore_errors=True)
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
         if isinstance(exc, ErrorPublicacionModelos):
             raise
         raise ErrorPublicacionModelos(f"Error al publicar artefactos de modelos: {exc}") from exc
-    finally:
-        shutil.rmtree(staging_dir, ignore_errors=True)
 
     salida = ResultadoPublicacion(
         models_dir=destino,
@@ -309,10 +344,12 @@ def publicar_modelos_atomico(
         ruta_reglas_json=reglas_dest / "rules.json",
         ruta_reglas_metrics=reglas_dest / "metrics.json",
         ruta_manifest=ruta_manifest,
+        ruta_release_dir=release_dir,
         release_id=release_id,
     )
     detalle = {
         "release_id": release_id,
+        "release_dir": release_rel,
         "models_dir": str(destino),
         "manifest": str(ruta_manifest),
         "abandono_onnx": str(salida.ruta_abandono_onnx),

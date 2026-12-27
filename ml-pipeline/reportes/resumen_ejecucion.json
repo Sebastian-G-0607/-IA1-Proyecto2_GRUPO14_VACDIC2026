@@ -253,27 +253,27 @@
     {
       "nombre": "limpieza",
       "estado": "ok",
-      "duracion_segundos": 0.7897
+      "duracion_segundos": 1.325
     },
     {
       "nombre": "pronostico",
       "estado": "ok",
-      "duracion_segundos": 4.4505
+      "duracion_segundos": 6.9176
     },
     {
       "nombre": "abandono",
       "estado": "ok",
-      "duracion_segundos": 5.1712
+      "duracion_segundos": 7.7062
     },
     {
       "nombre": "reglas",
       "estado": "ok",
-      "duracion_segundos": 0.1451
+      "duracion_segundos": 0.258
     },
     {
       "nombre": "publicacion",
       "estado": "ok",
-      "duracion_segundos": 0.089
+      "duracion_segundos": 0.1509
     }
   ]
 }
