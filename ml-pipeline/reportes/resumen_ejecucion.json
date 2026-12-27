@@ -1,0 +1,279 @@
+{
+  "configuracion": {
+    "fuente_datos": "sql:02_datos_ejemplo.sql",
+    "db_schema": "farmacia",
+    "fecha_inicio": null,
+    "fecha_corte": null,
+    "horizonte_semanas": 4,
+    "horizonte_abandono_dias": 60,
+    "modelo_pronostico": "auto",
+    "clasificador_abandono": "bosque_aleatorio",
+    "umbral_abandono": null,
+    "min_support": 0.01,
+    "min_confidence": 0.2,
+    "min_lift": 1.0,
+    "algoritmo_reglas": "fpgrowth",
+    "factor_stock_seguridad": 0.25,
+    "reportes_dir": "ml-pipeline/reportes",
+    "models_dir": "models",
+    "semilla": 42,
+    "publicar_modelos": true,
+    "generar_reportes": true
+  },
+  "limpieza": {
+    "tablas_procesadas": 13,
+    "filas_antes": 19940,
+    "filas_despues": 19940,
+    "filas_eliminadas": 0,
+    "nulos_detectados": 2302,
+    "nulos_imputados": 0,
+    "nulos_descartados": 0,
+    "nulos_restantes": 2302,
+    "duplicados_exactos_detectados": 0,
+    "duplicados_exactos_eliminados": 0,
+    "duplicados_logicos_detectados": 0,
+    "duplicados_logicos_eliminados": 0,
+    "duplicados_detectados_total": 0,
+    "duplicados_eliminados_total": 0,
+    "fechas_corregidas": 0,
+    "fechas_rechazadas": 0,
+    "atipicos_detectados": 0,
+    "atipicos_gestionados": 0,
+    "nombres_homologados": 0,
+    "entidades_fusionadas": 0,
+    "integridad_huerfanos_eliminados": 0,
+    "integridad_fk_nulificadas": 0,
+    "totales_venta_recalculados": 0
+  },
+  "pronostico": {
+    "modelo_activo": "gradient_boosting",
+    "tabla_metricas": [
+      {
+        "clave": "gradient_boosting",
+        "modelo": "Gradient Boosting",
+        "es_ml": true,
+        "MAE": 1.409,
+        "RMSE": 1.863,
+        "elegido": true
+      },
+      {
+        "clave": "random_forest",
+        "modelo": "Bosque Aleatorio",
+        "es_ml": true,
+        "MAE": 1.4072,
+        "RMSE": 1.8695,
+        "elegido": false
+      },
+      {
+        "clave": "ridge",
+        "modelo": "Regresion Ridge",
+        "es_ml": true,
+        "MAE": 1.4557,
+        "RMSE": 1.9497,
+        "elegido": false
+      },
+      {
+        "clave": "linea_base_ma4",
+        "modelo": "Linea base (MA 4 sem)",
+        "es_ml": false,
+        "MAE": 1.472,
+        "RMSE": 1.9685,
+        "elegido": false
+      },
+      {
+        "clave": "poisson",
+        "modelo": "Regresion de Poisson",
+        "es_ml": true,
+        "MAE": 1.516,
+        "RMSE": 2.0367,
+        "elegido": false
+      },
+      {
+        "clave": "linea_base_sem_ant",
+        "modelo": "Linea base (sem anterior)",
+        "es_ml": false,
+        "MAE": 1.6809,
+        "RMSE": 2.3959,
+        "elegido": false
+      }
+    ],
+    "inversion_total_compras_q": 30.0,
+    "decisiones_comerciales": [
+      {
+        "decision": "1. No descontar producto con traccion por brote IRA",
+        "objetivo": "Antigripal (antigripal)",
+        "accion": "Mantener precio regular de Q35.00 (0% descuento).",
+        "justificacion": "Mayor correlacion con casos de IRA (r = 0.481); protege un margen bruto de 54.3%."
+      },
+      {
+        "decision": "2. Reforzar generico ante riesgo de desabasto de marca",
+        "objetivo": "Ácido acetilsalicílico vs Aspirina (ácido acetilsalicílico)",
+        "accion": "Priorizar Ácido acetilsalicílico a Q12.00 sin descuento y suspender promos de la marca.",
+        "justificacion": "Aspirina registra 8 pedidos fallidos; el generico ofrece mayor margen (58.3% vs 46.4%)."
+      },
+      {
+        "decision": "3. Promocion de rotacion en sobrestock sin receta (OTC)",
+        "objetivo": "Bloqueador solar en Escuintla",
+        "accion": "Aplicar 15% de descuento temporal (Q102.00) y pausar compras (pedir 0 uds).",
+        "justificacion": "Existencias de 49 uds frente a 4.8 uds pronosticadas (Q2532.00 inmovilizados) con ganancia de Q42.00/ud."
+      }
+    ]
+  },
+  "abandono": {
+    "clasificador": "RandomForestClassifier",
+    "umbral": 0.45,
+    "metricas": {
+      "roc_auc": 0.9731,
+      "pr_auc": 0.9666,
+      "f1": 0.9048,
+      "precision": 0.9048,
+      "recall": 0.9048
+    },
+    "matriz_confusion": {
+      "tn": 74,
+      "fp": 4,
+      "fn": 4,
+      "tp": 38
+    },
+    "total_clientes_en_riesgo": 45
+  },
+  "reglas": {
+    "algoritmo": "fpgrowth",
+    "total_transacciones": 6100,
+    "total_reglas": 8,
+    "evaluacion_temporal": {
+      "evaluado": true,
+      "semanas_test": 8,
+      "k": 5,
+      "fecha_corte_train": "2026-10-05",
+      "fecha_inicio_test": "2026-10-06",
+      "fecha_fin_test": "2026-11-30",
+      "transacciones_train": 5478,
+      "transacciones_test_total": 622,
+      "canastas_test_multilinea": 271,
+      "reglas_entrenadas": 8,
+      "linea_base_mas_vendidos": {
+        "total_consultas": 588,
+        "hit_rate_at_1": 0.3537,
+        "hit_rate_at_2": 0.5663,
+        "hit_rate_at_3": 0.5799,
+        "hit_rate_at_5": 0.7211,
+        "precision_at_5": 0.1673,
+        "recall_at_5": 0.6667,
+        "mrr_at_5": 0.4991,
+        "cobertura_consultas": 0.0,
+        "consultas_cubiertas": 0,
+        "hit_rate_at_5_en_cubiertas": 0.0,
+        "productos_receta_recomendados": 0,
+        "productos_sin_stock_recomendados": 0
+      },
+      "reglas_puras": {
+        "total_consultas": 588,
+        "hit_rate_at_1": 0.5408,
+        "hit_rate_at_2": 0.6241,
+        "hit_rate_at_3": 0.6241,
+        "hit_rate_at_5": 0.6241,
+        "precision_at_5": 0.1265,
+        "recall_at_5": 0.5459,
+        "mrr_at_5": 0.5825,
+        "cobertura_consultas": 0.7228,
+        "consultas_cubiertas": 425,
+        "hit_rate_at_5_en_cubiertas": 0.8635,
+        "productos_receta_recomendados": 0,
+        "productos_sin_stock_recomendados": 0
+      },
+      "recomendador_hibrido": {
+        "total_consultas": 588,
+        "hit_rate_at_1": 0.5969,
+        "hit_rate_at_2": 0.7194,
+        "hit_rate_at_3": 0.7381,
+        "hit_rate_at_5": 0.7806,
+        "precision_at_5": 0.1806,
+        "recall_at_5": 0.727,
+        "mrr_at_5": 0.6743,
+        "cobertura_consultas": 0.7228,
+        "consultas_cubiertas": 425,
+        "hit_rate_at_5_en_cubiertas": 0.9294,
+        "productos_receta_recomendados": 0,
+        "productos_sin_stock_recomendados": 0
+      },
+      "comparacion_en_consultas_cubiertas": {
+        "consultas_cubiertas": 425,
+        "hit_rate_at_5_baseline": 0.8471,
+        "hit_rate_at_5_reglas_puras": 0.8635,
+        "mejora_relativa_pct": 1.94
+      },
+      "comparacion_hibrido_vs_baseline": {
+        "delta_hit_rate_at_5_abs": 0.0595,
+        "mejora_hit_rate_at_5_pct": 8.25,
+        "mejora_hit_rate_at_1_pct": 68.76,
+        "mejora_mrr_at_5_pct": 35.1,
+        "supera_linea_base": true,
+        "supera_20pct_en_hit_k": false,
+        "nota_techo_metrico": "Con solo 19 productos en catálogo y baseline Hit@5=0.7211, el techo matemático es 1.0000 (+38.7% máximo posible)."
+      },
+      "validacion_seguridad_cliente": {
+        "baseline_cliente": {
+          "total_consultas": 588,
+          "hit_rate_at_1": 0.3537,
+          "hit_rate_at_2": 0.5663,
+          "hit_rate_at_3": 0.5799,
+          "hit_rate_at_5": 0.7211,
+          "precision_at_5": 0.1673,
+          "recall_at_5": 0.6667,
+          "mrr_at_5": 0.4991,
+          "cobertura_consultas": 0.0,
+          "consultas_cubiertas": 0,
+          "hit_rate_at_5_en_cubiertas": 0.0,
+          "productos_receta_recomendados": 0,
+          "productos_sin_stock_recomendados": 0
+        },
+        "hibrido_cliente": {
+          "total_consultas": 588,
+          "hit_rate_at_1": 0.5969,
+          "hit_rate_at_2": 0.7194,
+          "hit_rate_at_3": 0.7381,
+          "hit_rate_at_5": 0.7806,
+          "precision_at_5": 0.1806,
+          "recall_at_5": 0.727,
+          "mrr_at_5": 0.6743,
+          "cobertura_consultas": 0.7228,
+          "consultas_cubiertas": 425,
+          "hit_rate_at_5_en_cubiertas": 0.9294,
+          "productos_receta_recomendados": 0,
+          "productos_sin_stock_recomendados": 0
+        },
+        "productos_receta_recomendados": 0,
+        "productos_sin_stock_recomendados": 0,
+        "cumple_cero_inseguros": true
+      }
+    }
+  },
+  "tiempos_etapas": [
+    {
+      "nombre": "limpieza",
+      "estado": "ok",
+      "duracion_segundos": 1.325
+    },
+    {
+      "nombre": "pronostico",
+      "estado": "ok",
+      "duracion_segundos": 6.9176
+    },
+    {
+      "nombre": "abandono",
+      "estado": "ok",
+      "duracion_segundos": 7.7062
+    },
+    {
+      "nombre": "reglas",
+      "estado": "ok",
+      "duracion_segundos": 0.258
+    },
+    {
+      "nombre": "publicacion",
+      "estado": "ok",
+      "duracion_segundos": 0.1509
+    }
+  ]
+}

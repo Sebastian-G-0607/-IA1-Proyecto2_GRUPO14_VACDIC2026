@@ -1,0 +1,14 @@
+numpy>=1.26.0
+pandas>=2.1.0
+psycopg[binary]>=3.1.0
+python-dotenv>=1.0.0
+scikit-learn>=1.4.0
+skl2onnx>=1.16.0
+onnxruntime>=1.17.0
+mlxtend>=0.23.0
+matplotlib>=3.8.0
+pytest>=8.0.0
+-e ../limpieza-datos
+-e ../clasificacion-abandono
+-e ../reglas-asociacion
+-e .
