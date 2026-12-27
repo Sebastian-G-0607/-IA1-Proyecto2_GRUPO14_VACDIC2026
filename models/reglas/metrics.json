@@ -409,5 +409,5 @@
     "razon_pico_vs_promedio": 1.8,
     "conclusion_causal": "Ambos productos comparten el principio activo (acido ascorbico), por lo que se esperaría sustitución y no compra conjunta; sin embargo aparecen juntos en 160 de 6100 ventas (confianza=76.2%, lift=6.88). Indicaciones registradas: Vibranium-C → Fatiga de vibranio; Vitamina C → N/D. Se descarta la promoción como causa principal: la tasa de co-ocurrencia es 2.26% en ventana promocional vs 2.64% fuera de ella. Se descarta el desabasto como detonante: 0 pedidos 'no_surtido' o 'parcial' para ambos productos. Comportamiento mensual estable (promedio 8.89 ventas/mes; pico en 2026-05 con 16, razón 1.80x). Implicación clínica/comercial: responde a un hábito persistente de compra complementaria del cliente; se recomienda advertir sobre posible duplicidad de dosis en mostrador/Robotín en vez de incentivar sobreconsumo con descuentos."
   },
-  "tiempo_ejecucion_seg": 0.1916
+  "tiempo_ejecucion_seg": 0.1448
 }

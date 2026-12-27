@@ -1,6 +1,6 @@
 {
   "configuracion": {
-    "fuente_datos": "postgresql://localhost:5433/robotin_farmacia",
+    "fuente_datos": "sql:02_datos_ejemplo.sql",
     "db_schema": "farmacia",
     "fecha_inicio": null,
     "fecha_corte": null,
@@ -121,21 +121,21 @@
   },
   "abandono": {
     "clasificador": "RandomForestClassifier",
-    "umbral": 0.3,
+    "umbral": 0.45,
     "metricas": {
-      "roc_auc": 0.9618,
-      "pr_auc": 0.9408,
-      "f1": 0.8764,
-      "precision": 0.8298,
-      "recall": 0.9286
+      "roc_auc": 0.9731,
+      "pr_auc": 0.9666,
+      "f1": 0.9048,
+      "precision": 0.9048,
+      "recall": 0.9048
     },
     "matriz_confusion": {
-      "tn": 70,
-      "fp": 8,
-      "fn": 3,
-      "tp": 39
+      "tn": 74,
+      "fp": 4,
+      "fn": 4,
+      "tp": 38
     },
-    "total_clientes_en_riesgo": 55
+    "total_clientes_en_riesgo": 45
   },
   "reglas": {
     "algoritmo": "fpgrowth",
@@ -253,27 +253,27 @@
     {
       "nombre": "limpieza",
       "estado": "ok",
-      "duracion_segundos": 1.0398
+      "duracion_segundos": 0.7897
     },
     {
       "nombre": "pronostico",
       "estado": "ok",
-      "duracion_segundos": 5.0359
+      "duracion_segundos": 4.4505
     },
     {
       "nombre": "abandono",
       "estado": "ok",
-      "duracion_segundos": 8.4117
+      "duracion_segundos": 5.1712
     },
     {
       "nombre": "reglas",
       "estado": "ok",
-      "duracion_segundos": 0.1918
+      "duracion_segundos": 0.1451
     },
     {
       "nombre": "publicacion",
       "estado": "ok",
-      "duracion_segundos": 0.0968
+      "duracion_segundos": 0.089
     }
   ]
 }

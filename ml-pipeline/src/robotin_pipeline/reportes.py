@@ -300,7 +300,6 @@ def generar_reportes_pipeline(
     tabla_riesgo_html = _tabla_html(
         [
             ("cliente_id", "Cliente ID"),
-            ("nombre", "Nombre"),
             ("probabilidad_abandono", "Prob. abandono"),
             ("recencia_dias", "Recencia (dias)"),
             ("frecuencia_compras", "Compras"),
@@ -404,6 +403,18 @@ def generar_reportes_pipeline(
         prop_filas,
         vacio="Sin propuestas comerciales generadas.",
     )
+
+    causal = m_reg.get("asociacion_no_evidente") or {}
+    bloque_causal_html = ""
+    if causal and causal.get("regla"):
+        rc = causal["regla"]
+        bloque_causal_html = (
+            "<h3>6.4 Analisis causal de asociacion no evidente</h3>"
+            f"<p><strong>{e(rc.get('antecedente', ''))} -&gt; {e(rc.get('consecuente', ''))}</strong> "
+            f"(lift={rc.get('lift', 0):.2f}, confianza={rc.get('confidence', 0)*100:.1f}%, "
+            f"soporte={rc.get('support', 0)*100:.2f}%)</p>"
+            f"<p>{e(str(causal.get('conclusion_causal', '')))}</p>"
+        )
 
     tabla_tiempos = _tabla_html(
         [
@@ -532,6 +543,7 @@ def generar_reportes_pipeline(
     {eval_reg_html}
     <h3>6.3 Decisiones comerciales (combos y reacomodo OTC)</h3>
     {tabla_prop_reg}
+    {bloque_causal_html}
   </section>
 
   <section id="rendimiento">

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 import re
 import shutil
 import tempfile
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -37,6 +40,8 @@ class ResultadoPublicacion:
     ruta_abandono_riesgo: Path
     ruta_reglas_json: Path
     ruta_reglas_metrics: Path
+    ruta_manifest: Path
+    release_id: str
 
 
 def _es_numero_finito(valor: Any) -> bool:
@@ -45,6 +50,10 @@ def _es_numero_finito(valor: Any) -> bool:
         and not isinstance(valor, bool)
         and math.isfinite(float(valor))
     )
+
+
+def _sha256_bytes(datos: bytes) -> str:
+    return hashlib.sha256(datos).hexdigest()
 
 
 def validar_contrato_abandono(onnx_bytes: bytes, metrics_payload: dict[str, Any]) -> None:
@@ -108,7 +117,6 @@ def validar_contrato_abandono(onnx_bytes: bytes, metrics_payload: dict[str, Any]
                 f"metrics.json de abandono: 'matriz_confusion.{clave}' debe ser entero >= 0."
             )
 
-    # Validar carga e inferencia real con onnxruntime [2, F] float32 -> [2, 2] float32
     try:
         sesion = ort.InferenceSession(bytes(onnx_bytes))
     except Exception as exc:  # noqa: BLE001
@@ -158,9 +166,26 @@ def _escribir_bytes_fsync(ruta: Path, contenido: bytes) -> None:
         os.fsync(fh.fileno())
 
 
-def _escribir_json_fsync(ruta: Path, datos: Any) -> None:
-    texto = json.dumps(datos, indent=2, ensure_ascii=False) + "\n"
-    _escribir_bytes_fsync(ruta, texto.encode("utf-8"))
+def _escribir_archivo_atomico(destino: Path, contenido: bytes) -> None:
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=destino.parent,
+            prefix=f".{destino.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(contenido)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp_path, destino)
+        tmp_path = None
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 def publicar_modelos_atomico(
@@ -170,7 +195,7 @@ def publicar_modelos_atomico(
     *,
     hook_pre_swap: Callable[[Path], None] | None = None,
 ) -> tuple[ResultadoPublicacion, dict[str, Any]]:
-    """Valida todos los artefactos en staging y reemplaza models/abandono y models/reglas de forma atomica."""
+    """Valida todos los artefactos en staging y publica de forma atomica con manifest.json y rollback."""
     # 1. Validacion estricta previa en memoria (si falla, no toca disco)
     validar_contrato_abandono(resultado_abandono.onnx_bytes, resultado_abandono.metrics_payload)
     try:
@@ -180,75 +205,101 @@ def publicar_modelos_atomico(
 
     destino = Path(models_dir).resolve()
     destino.mkdir(parents=True, exist_ok=True)
-
-    staging_dir = Path(tempfile.mkdtemp(prefix=".staging_models_", dir=destino))
-    backup_dir = Path(tempfile.mkdtemp(prefix=".backup_models_", dir=destino))
-
     abandono_dest = destino / "abandono"
     reglas_dest = destino / "reglas"
-    abandono_stage = staging_dir / "abandono"
-    reglas_stage = staging_dir / "reglas"
-    abandono_bak = backup_dir / "abandono"
-    reglas_bak = backup_dir / "reglas"
 
-    abandono_movido_a_bak = False
-    reglas_movido_a_bak = False
+    release_id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
+
+    archivos_nuevos: dict[Path, bytes] = {
+        abandono_dest / "model.onnx": bytes(resultado_abandono.onnx_bytes),
+        abandono_dest / "metrics.json": (
+            json.dumps(resultado_abandono.metrics_payload, indent=2, ensure_ascii=False) + "\n"
+        ).encode("utf-8"),
+        abandono_dest / "clientes_en_riesgo.json": (
+            json.dumps(resultado_abandono.clientes_en_riesgo, indent=2, ensure_ascii=False) + "\n"
+        ).encode("utf-8"),
+        reglas_dest / "rules.json": (
+            json.dumps(resultado_reglas.rules_payload, indent=2, ensure_ascii=False) + "\n"
+        ).encode("utf-8"),
+        reglas_dest / "metrics.json": (
+            json.dumps(resultado_reglas.metrics_payload, indent=2, ensure_ascii=False) + "\n"
+        ).encode("utf-8"),
+    }
+
+    manifest_payload = {
+        "release_id": release_id,
+        "publicado_utc": datetime.now(timezone.utc).isoformat(),
+        "abandono": {
+            "version": resultado_abandono.metrics_payload["version"],
+            "fecha_corte": resultado_abandono.metrics_payload["fecha_corte"],
+            "clasificador": resultado_abandono.metrics_payload["clasificador"],
+            "model_sha256": _sha256_bytes(archivos_nuevos[abandono_dest / "model.onnx"]),
+            "metrics_sha256": _sha256_bytes(archivos_nuevos[abandono_dest / "metrics.json"]),
+        },
+        "reglas": {
+            "version": resultado_reglas.metrics_payload["version"],
+            "fecha_corte": resultado_reglas.metrics_payload["fecha_corte"],
+            "algoritmo": resultado_reglas.metrics_payload["algoritmo"],
+            "rules_sha256": _sha256_bytes(archivos_nuevos[reglas_dest / "rules.json"]),
+            "metrics_sha256": _sha256_bytes(archivos_nuevos[reglas_dest / "metrics.json"]),
+        },
+    }
+    manifest_bytes = (json.dumps(manifest_payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    ruta_manifest = destino / "manifest.json"
+
+    staging_dir = Path(tempfile.mkdtemp(prefix=".staging_models_", dir=destino))
+    respaldo_previo: dict[Path, bytes | None] = {}
+    archivos_escritos: list[Path] = []
 
     try:
-        # 2. Escribir todo en staging y revalidar en disco
-        _escribir_bytes_fsync(abandono_stage / "model.onnx", resultado_abandono.onnx_bytes)
-        _escribir_json_fsync(abandono_stage / "metrics.json", resultado_abandono.metrics_payload)
-        _escribir_json_fsync(
-            abandono_stage / "clientes_en_riesgo.json", resultado_abandono.clientes_en_riesgo
-        )
+        # 2. Escribir y revalidar el conjunto completo en staging
+        for ruta_final, payload in archivos_nuevos.items():
+            rel = ruta_final.relative_to(destino)
+            _escribir_bytes_fsync(staging_dir / rel, payload)
 
-        _escribir_json_fsync(reglas_stage / "rules.json", resultado_reglas.rules_payload)
-        _escribir_json_fsync(reglas_stage / "metrics.json", resultado_reglas.metrics_payload)
-
-        # Revalidacion de lectura desde disco antes de tocar versiones activas
         validar_contrato_abandono(
-            (abandono_stage / "model.onnx").read_bytes(),
-            json.loads((abandono_stage / "metrics.json").read_text(encoding="utf-8")),
+            (staging_dir / "abandono" / "model.onnx").read_bytes(),
+            json.loads((staging_dir / "abandono" / "metrics.json").read_text(encoding="utf-8")),
         )
         validar_contrato_reglas(
-            json.loads((reglas_stage / "rules.json").read_text(encoding="utf-8")),
-            json.loads((reglas_stage / "metrics.json").read_text(encoding="utf-8")),
+            json.loads((staging_dir / "reglas" / "rules.json").read_text(encoding="utf-8")),
+            json.loads((staging_dir / "reglas" / "metrics.json").read_text(encoding="utf-8")),
         )
 
         if hook_pre_swap is not None:
             hook_pre_swap(staging_dir)
 
-        # 3. Intercambio transaccional con respaldo y rollback completo ante cualquier error
-        if abandono_dest.exists():
-            os.replace(abandono_dest, abandono_bak)
-            abandono_movido_a_bak = True
-        if reglas_dest.exists():
-            os.replace(reglas_dest, reglas_bak)
-            reglas_movido_a_bak = True
+        # 3. Respaldar versiones actuales en memoria (sin eliminar directorios activos)
+        for ruta_final in [*archivos_nuevos.keys(), ruta_manifest]:
+            respaldo_previo[ruta_final] = ruta_final.read_bytes() if ruta_final.is_file() else None
 
-        os.replace(abandono_stage, abandono_dest)
-        os.replace(reglas_stage, reglas_dest)
+        # 4. Reemplazo atomico por archivo sin dejar directorios inexistentes en ningun instante
+        for ruta_final, payload in archivos_nuevos.items():
+            _escribir_archivo_atomico(ruta_final, payload)
+            archivos_escritos.append(ruta_final)
 
-        # 4. Solo tras confirmar ambos directorios, limpiar respaldos temporales
-        shutil.rmtree(backup_dir, ignore_errors=True)
-        shutil.rmtree(staging_dir, ignore_errors=True)
+        # 5. Confirmacion final mediante manifest.json atomico
+        _escribir_archivo_atomico(ruta_manifest, manifest_bytes)
+        archivos_escritos.append(ruta_manifest)
+
+        # 6. Limpiar artefacto legado incompatible solo tras confirmar la nueva version
+        legado_onnx = abandono_dest / "modelo_abandono.onnx"
+        if legado_onnx.is_file():
+            legado_onnx.unlink(missing_ok=True)
     except Exception as exc:
-        # Rollback: restaurar versiones previas funcionales si fueron desplazadas
-        if abandono_dest.exists() and abandono_movido_a_bak:
-            shutil.rmtree(abandono_dest, ignore_errors=True)
-        if reglas_dest.exists() and reglas_movido_a_bak:
-            shutil.rmtree(reglas_dest, ignore_errors=True)
+        # Rollback integro de todos los archivos modificados
+        for ruta_mod in reversed(archivos_escritos):
+            previo = respaldo_previo.get(ruta_mod)
+            if previo is None:
+                ruta_mod.unlink(missing_ok=True)
+            else:
+                _escribir_archivo_atomico(ruta_mod, previo)
 
-        if abandono_movido_a_bak and abandono_bak.exists():
-            os.replace(abandono_bak, abandono_dest)
-        if reglas_movido_a_bak and reglas_bak.exists():
-            os.replace(reglas_bak, reglas_dest)
-
-        shutil.rmtree(staging_dir, ignore_errors=True)
-        shutil.rmtree(backup_dir, ignore_errors=True)
         if isinstance(exc, ErrorPublicacionModelos):
             raise
         raise ErrorPublicacionModelos(f"Error al publicar artefactos de modelos: {exc}") from exc
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
 
     salida = ResultadoPublicacion(
         models_dir=destino,
@@ -257,9 +308,13 @@ def publicar_modelos_atomico(
         ruta_abandono_riesgo=abandono_dest / "clientes_en_riesgo.json",
         ruta_reglas_json=reglas_dest / "rules.json",
         ruta_reglas_metrics=reglas_dest / "metrics.json",
+        ruta_manifest=ruta_manifest,
+        release_id=release_id,
     )
     detalle = {
+        "release_id": release_id,
         "models_dir": str(destino),
+        "manifest": str(ruta_manifest),
         "abandono_onnx": str(salida.ruta_abandono_onnx),
         "abandono_metrics": str(salida.ruta_abandono_metrics),
         "reglas_json": str(salida.ruta_reglas_json),
