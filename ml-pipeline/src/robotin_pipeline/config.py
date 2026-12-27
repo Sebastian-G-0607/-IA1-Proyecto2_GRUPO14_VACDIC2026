@@ -394,7 +394,7 @@ def cargar_configuracion(
     fuente_sql_raw = obtener("fuente_sql", "PIPELINE_SQL_PATH")
     fuente_csv_raw = obtener("fuente_csv_dir", "PIPELINE_CSV_DIR")
 
-    database_url = obtener("database_url", "DATABASE_URL", "FARMACIA_DB_DSN")
+    database_url = obtener("database_url", "DATABASE_URL", "DB_URL", "FARMACIA_DB_DSN")
     if database_url is None and fuente_sql_raw is None and fuente_csv_raw is None:
         database_url = _construir_dsn_desde_partes(env_combinado)
 

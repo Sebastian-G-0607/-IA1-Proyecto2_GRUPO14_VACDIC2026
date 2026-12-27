@@ -80,29 +80,32 @@ def _construir_dataset_corte_compatible(
     productos: pd.DataFrame | None = None,
     incluir_etiqueta: bool = True,
 ) -> pd.DataFrame:
-    """Construye variables exactamente alineadas con marketing-mcp sin fuga de futuro."""
+    """Construye variables exactamente alineadas con marketing-mcp sin fuga de futuro.
+
+    La ventana historica incluye hasta fecha_corte (<= corte, identico a queries.ts de marketing-mcp)
+    y la etiqueta de abandono observa estrictamente el futuro (corte, corte + horizonte_dias].
+    """
     corte = pd.Timestamp(fecha_corte).normalize()
     inicio_30d = corte - pd.Timedelta(days=30)
     fin_horizonte = corte + pd.Timedelta(days=horizonte_dias)
 
     cli = clientes.copy()
     cli["fecha_registro"] = pd.to_datetime(cli["fecha_registro"]).dt.normalize()
-    cli = cli[cli["fecha_registro"] < corte].copy()
+    cli = cli[cli["fecha_registro"] <= corte].copy()
 
     ven = ventas.copy()
     ven["fecha"] = pd.to_datetime(ven["fecha"])
+    ven["fecha_dia"] = ven["fecha"].dt.normalize()
     ven["total"] = pd.to_numeric(ven["total"], errors="coerce").fillna(0.0).astype(float)
     ven = ven[ven["cliente_id"].notna()].copy()
     ven["cliente_id"] = pd.to_numeric(ven["cliente_id"], errors="coerce").dropna().astype(int)
 
-    ven_pasado = ven[ven["fecha"] < corte].copy()
+    ven_pasado = ven[ven["fecha_dia"] <= corte].copy()
     if ven_pasado.empty or cli.empty:
-        cols = ["cliente_id", "nombre", "fecha_corte", *CHURN_FEATURE_CATALOG]
+        cols = ["cliente_id", "fecha_corte", *CHURN_FEATURE_CATALOG]
         if incluir_etiqueta:
             cols.append("abandono")
         return pd.DataFrame(columns=cols)
-
-    ven_pasado["fecha_dia"] = ven_pasado["fecha"].dt.normalize()
 
     agg_base = (
         ven_pasado.groupby("cliente_id")
@@ -122,12 +125,9 @@ def _construir_dataset_corte_compatible(
         .rename("gasto_30d")
     )
 
-    cols_cli = ["cliente_id", "afiliado_lealtad", "fecha_registro"]
-    if "nombre" in cli.columns:
-        cols_cli.append("nombre")
-    df = cli[cols_cli].merge(agg_base, on="cliente_id", how="inner")
-    if "nombre" not in df.columns:
-        df["nombre"] = df["cliente_id"].map(lambda cid: f"Cliente {cid}")
+    df = cli[["cliente_id", "afiliado_lealtad", "fecha_registro"]].merge(
+        agg_base, on="cliente_id", how="inner"
+    )
 
     df = df.merge(gasto_30d, on="cliente_id", how="left")
     df["gasto_30d"] = df["gasto_30d"].fillna(0.0).astype(float)
@@ -192,11 +192,11 @@ def _construir_dataset_corte_compatible(
     df["fecha_corte"] = corte.strftime("%Y-%m-%d")
 
     if incluir_etiqueta:
-        ven_futuro = ven[(ven["fecha"] >= corte) & (ven["fecha"] < fin_horizonte)]
+        ven_futuro = ven[(ven["fecha_dia"] > corte) & (ven["fecha_dia"] <= fin_horizonte)]
         activos_futuro = set(ven_futuro["cliente_id"].unique())
         df["abandono"] = (~df["cliente_id"].isin(activos_futuro)).astype(int)
 
-    cols = ["cliente_id", "nombre", "fecha_corte", *CHURN_FEATURE_CATALOG]
+    cols = ["cliente_id", "fecha_corte", *CHURN_FEATURE_CATALOG]
     if incluir_etiqueta:
         cols.append("abandono")
     return df[cols].reset_index(drop=True)
@@ -291,7 +291,6 @@ def _generar_propuestas_retencion_compat(
 
     cols = [
         "cliente_id",
-        "nombre",
         "probabilidad_abandono",
         "recencia_dias",
         "frecuencia_compras",
@@ -468,12 +467,41 @@ def ejecutar_etapa_abandono(
     modelo_final = modelos_entrenados[config.clasificador_abandono]
     prob_final = probs_test[config.clasificador_abandono]
 
-    tabla_umbrales, umbral_optimo = tabla_umbral_economico(
-        y_test,
-        prob_final,
-        costo_retencion=config.costo_retencion,
-        margen_perdido=config.margen_perdido,
-    )
+    # Seleccion del umbral economico en validacion temporal interna (sin fuga hacia df_test)
+    if len(cortes_train) >= 2:
+        corte_val_umbral = cortes_train[-1].isoformat()
+        df_tr_u = df_train[df_train["fecha_corte"] < corte_val_umbral]
+        df_va_u = df_train[df_train["fecha_corte"] == corte_val_umbral]
+        if not df_tr_u.empty and not df_va_u.empty and len(np.unique(df_tr_u["abandono"])) >= 2:
+            modelo_u = _aplicar_semilla_modelos(construir_modelos(), config.semilla)[config.clasificador_abandono]
+            modelo_u.fit(
+                df_tr_u[list(CHURN_FEATURE_CATALOG)].astype(np.float32),
+                df_tr_u["abandono"].to_numpy(dtype=int),
+            )
+            prob_va_u = modelo_u.predict_proba(
+                df_va_u[list(CHURN_FEATURE_CATALOG)].astype(np.float32)
+            )[:, 1]
+            tabla_umbrales, umbral_optimo = tabla_umbral_economico(
+                df_va_u["abandono"].to_numpy(dtype=int),
+                prob_va_u,
+                costo_retencion=config.costo_retencion,
+                margen_perdido=config.margen_perdido,
+            )
+        else:
+            tabla_umbrales, umbral_optimo = tabla_umbral_economico(
+                y_train,
+                modelo_final.predict_proba(x_train)[:, 1],
+                costo_retencion=config.costo_retencion,
+                margen_perdido=config.margen_perdido,
+            )
+    else:
+        tabla_umbrales, umbral_optimo = tabla_umbral_economico(
+            y_train,
+            modelo_final.predict_proba(x_train)[:, 1],
+            costo_retencion=config.costo_retencion,
+            margen_perdido=config.margen_perdido,
+        )
+
     umbral_final = config.umbral_abandono if config.umbral_abandono is not None else umbral_optimo
     # Asegurar compatibilidad estricta con (0, 1) de marketing-mcp
     umbral_final = float(min(max(umbral_final, 0.05), 0.95))
@@ -485,11 +513,11 @@ def ejecutar_etapa_abandono(
 
     importancias = calcular_importancia_variables(modelo_final, x_test, y_test)
 
-    # Puntuacion de clientes vigentes al corte efectivo para propuestas de retencion
+    # Puntuacion de clientes vigentes al corte efectivo (inclusivo) sin datos personales
     df_actual = _construir_dataset_corte_compatible(
         clientes=clientes,
         ventas=ventas_corte,
-        fecha_corte=corte_efectivo + pd.Timedelta(days=1),
+        fecha_corte=corte_efectivo,
         horizonte_dias=config.horizonte_abandono_dias,
         detalle_venta=detalle_venta,
         productos=productos,

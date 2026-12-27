@@ -918,24 +918,45 @@ def ejecutar_etapa_pronostico(
     semanas_test = semanas_unicas[-horizonte:]
     semana_fin_train = semanas_unicas[-horizonte - 1]
 
-    df_train = df_panel[(df_panel["semana_inicio"] <= semana_fin_train) & df_panel["lag_2"].notna()].copy()
-    df_hist_val = df_panel[df_panel["semana_inicio"] <= semana_fin_train].copy()
-    df_test = df_panel[df_panel["semana_inicio"].isin(semanas_test)].copy()
+    def _preparar_ventana_eval(df_p: pd.DataFrame, fin_tr: pd.Timestamp, sems_ev: list[pd.Timestamp]):
+        tr = df_p[(df_p["semana_inicio"] <= fin_tr) & df_p["lag_2"].notna()].copy()
+        hist = df_p[df_p["semana_inicio"] <= fin_tr].copy()
+        ev = df_p[df_p["semana_inicio"].isin(sems_ev)].copy()
+        # Congelar casos_ira y marca_disponible al cierre de entrenamiento para evitar fuga
+        ult = (
+            hist.sort_values("semana_inicio")
+            .groupby(["producto_id", "sucursal_id"])
+            .last()[["casos_ira", "marca_disponible", "unidades"]]
+        )
+        ev_sim = ev.drop(columns=["casos_ira_lag1", "marca_disponible"]).merge(
+            ult[["casos_ira", "marca_disponible"]].rename(columns={"casos_ira": "casos_ira_lag1"}),
+            on=["producto_id", "sucursal_id"],
+            how="left",
+        )
+        ev_sim["marca_disponible"] = ev_sim["marca_disponible"].fillna(1.0)
+        ev_sim["sin_stock"] = 0.0
+        return tr, hist, ev, ev_sim, ult
 
-    # Congelar casos_ira al cierre de train para evitar fuga de futuro
-    ult_val = (
-        df_hist_val.sort_values("semana_inicio")
-        .groupby(["producto_id", "sucursal_id"])
-        .last()[["casos_ira", "unidades"]]
-    )
-    df_test_sim = df_test.drop(columns=["casos_ira_lag1"]).merge(
-        ult_val[["casos_ira"]].rename(columns={"casos_ira": "casos_ira_lag1"}),
-        on=["producto_id", "sucursal_id"],
-        how="left",
-    )
-    df_test_sim["sin_stock"] = 0.0
+    # Seleccion de modelo sin fuga temporal usando ventana interna previa a test cuando modelo == 'auto'
+    if config.modelo_pronostico == "auto" and len(semanas_unicas) >= 2 * horizonte + 5:
+        semanas_sel = semanas_unicas[-2 * horizonte : -horizonte]
+        fin_train_sel = semanas_unicas[-2 * horizonte - 1]
+        tr_sel, hist_sel, _ev_sel, ev_sel_sim, _ = _preparar_ventana_eval(df_panel, fin_train_sel, semanas_sel)
+        modelos_sel = _crear_modelos_regresion(config.semilla)
+        rmse_sel: dict[str, float] = {}
+        for clave, pipe in modelos_sel.items():
+            pipe.fit(tr_sel[FEATURES], tr_sel["unidades"])
+            pred_s = _pronosticar_recursivo(pipe, hist_sel, ev_sel_sim)
+            rmse_sel[clave] = float(root_mean_squared_error(pred_s["unidades"], pred_s["prediccion"]))
+        modelo_activo = min(rmse_sel, key=rmse_sel.get)
+    else:
+        modelo_activo = config.modelo_pronostico
 
-    # 3. Entrenamiento y comparacion de 4 modelos contra 2 lineas base
+    df_train, df_hist_val, df_test, df_test_sim, ult_val = _preparar_ventana_eval(
+        df_panel, semana_fin_train, semanas_test
+    )
+
+    # 3. Entrenamiento y evaluacion imparcial en ventana test contra 2 lineas base
     modelos_val = _crear_modelos_regresion(config.semilla)
     preds_val: dict[str, pd.DataFrame] = {}
     for clave, pipe in modelos_val.items():
@@ -969,8 +990,8 @@ def ejecutar_etapa_pronostico(
         .reset_index(drop=True)
     )
 
-    mejor_ml = str(tabla_metricas.loc[tabla_metricas["es_ml"], "clave"].iloc[0])
-    modelo_activo = mejor_ml if config.modelo_pronostico == "auto" else config.modelo_pronostico
+    if modelo_activo == "auto":
+        modelo_activo = str(tabla_metricas.loc[tabla_metricas["es_ml"], "clave"].iloc[0])
     tabla_metricas["elegido"] = tabla_metricas["clave"] == modelo_activo
 
     pipe_sel = modelos_val[modelo_activo]
