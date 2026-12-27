@@ -7,8 +7,10 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from robotin_pipeline.config import ConfiguracionPipeline
+from robotin_pipeline.etapa_abandono import ejecutar_etapa_abandono
 from robotin_pipeline.etapa_limpieza import ejecutar_etapa_limpieza
 from robotin_pipeline.etapa_pronostico import ejecutar_etapa_pronostico
+from robotin_pipeline.etapa_reglas import ejecutar_etapa_reglas
 
 ORDEN_ETAPAS: tuple[str, ...] = (
     "limpieza",
@@ -69,6 +71,8 @@ def _etapas_por_defecto() -> dict[str, Callable[[ConfiguracionPipeline, dict[str
     return {
         "limpieza": lambda cfg, _res: ejecutar_etapa_limpieza(cfg),
         "pronostico": lambda cfg, res: ejecutar_etapa_pronostico(res["limpieza"].tablas_limpias, cfg),
+        "abandono": lambda cfg, res: ejecutar_etapa_abandono(res["limpieza"].tablas_limpias, cfg),
+        "reglas": lambda cfg, res: ejecutar_etapa_reglas(res["limpieza"].tablas_limpias, cfg),
     }
 
 
