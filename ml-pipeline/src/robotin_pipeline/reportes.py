@@ -111,6 +111,10 @@ def generar_reportes_pipeline(
         res_reglas.rules_payload,
         res_reglas.metrics_payload,
     )
+    texto_reglas_limpio = "\n".join(
+        linea.rstrip() for linea in ruta_reglas_html.read_text(encoding="utf-8").splitlines()
+    ) + "\n"
+    _escribir_texto_atomico(ruta_reglas_html, texto_reglas_limpio)
 
     # 2. Seccion limpieza antes y despues
     rep_limp = res_limpieza.reporte_dict

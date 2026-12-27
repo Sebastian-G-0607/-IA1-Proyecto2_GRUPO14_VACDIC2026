@@ -309,6 +309,14 @@ class ConfiguracionPipeline:
             parsed = urlparse(self.database_url)
             fuente = f"postgresql://{parsed.hostname}:{parsed.port or 5432}{parsed.path}"
 
+        raiz = _raiz_repositorio()
+
+        def _ruta_portable(ruta: Path) -> str:
+            try:
+                return ruta.resolve().relative_to(raiz).as_posix()
+            except ValueError:
+                return ruta.name
+
         return {
             "fuente_datos": fuente,
             "db_schema": self.db_schema,
@@ -324,8 +332,8 @@ class ConfiguracionPipeline:
             "min_lift": self.min_lift,
             "algoritmo_reglas": self.algoritmo_reglas,
             "factor_stock_seguridad": self.factor_stock_seguridad,
-            "reportes_dir": str(self.reportes_dir),
-            "models_dir": str(self.models_dir),
+            "reportes_dir": _ruta_portable(self.reportes_dir),
+            "models_dir": _ruta_portable(self.models_dir),
             "semilla": self.semilla,
             "publicar_modelos": self.publicar_modelos,
             "generar_reportes": self.generar_reportes,

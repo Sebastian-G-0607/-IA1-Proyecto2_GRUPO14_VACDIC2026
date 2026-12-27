@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Reporte de Reglas de AsociaciÃ³n Â· RobotÃ­n</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem; color: #1f2937; line-height: 1.5; }
+    h1, h2 { color: #0f172a; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    th, td { border: 1px solid #cbd5e1; padding: 0.5rem 0.75rem; text-align: left; font-size: 0.92rem; }
+    th { background: #f1f5f9; }
+    section { margin-top: 2rem; }
+  </style>
+</head>
+<body>
+  <h1>MÃ³dulo 12 Â· Reglas de AsociaciÃ³n y Recomendador</h1>
+  <p>Fecha de corte: <strong>2026-11-30</strong> |
+     Algoritmo: <strong>fpgrowth</strong> |
+     Transacciones: <strong>6100</strong> |
+     Reglas (lift &gt; 1): <strong>8</strong> |
+     ParÃ¡metros: min_support=0.01, min_confidence=0.2, min_lift=1.0</p>
+  <section>
+    <h2>Reglas ExtraÃ­das</h2>
+    <table>
+      <thead><tr><th>Antecedente</th><th>Consecuente</th><th>Soporte</th><th>Confianza</th><th>Lift</th></tr></thead>
+      <tbody><tr><td>Multiversina</td><td>Suero oral</td><td>0.0298</td><td>0.7583</td><td><strong>8.045</strong></td></tr><tr><td>Suero oral</td><td>Multiversina</td><td>0.0298</td><td>0.3165</td><td><strong>8.045</strong></td></tr><tr><td>Vibranium-C</td><td>Vitamina C</td><td>0.0262</td><td>0.7619</td><td><strong>6.875</strong></td></tr><tr><td>Vitamina C</td><td>Vibranium-C</td><td>0.0262</td><td>0.2367</td><td><strong>6.875</strong></td></tr><tr><td>PaÃ±uelos desechables</td><td>Antigripal</td><td>0.1282</td><td>0.9456</td><td><strong>4.260</strong></td></tr><tr><td>Antigripal</td><td>PaÃ±uelos desechables</td><td>0.1282</td><td>0.5775</td><td><strong>4.260</strong></td></tr><tr><td>Jarabe para la tos</td><td>Antigripal</td><td>0.0898</td><td>0.9088</td><td><strong>4.094</strong></td></tr><tr><td>Antigripal</td><td>Jarabe para la tos</td><td>0.0898</td><td>0.4047</td><td><strong>4.094</strong></td></tr></tbody>
+    </table>
+  </section>
+
+        <section>
+          <h2>EvaluaciÃ³n Temporal (2026-10-05 â†’ 2026-11-30)</h2>
+          <p>Canastas multilÃ­nea en test: <strong>271</strong> |
+             Mejora Hit@5 hÃ­brido vs baseline: <strong>+8.25%</strong> |
+             Productos con receta recomendados a cliente: <strong>0</strong> |
+             Sin stock recomendados a cliente: <strong>0</strong></p>
+          <table>
+            <thead><tr><th>Estrategia</th><th>Hit@1</th><th>Hit@3</th><th>Hit@5</th><th>P@5</th><th>R@5</th><th>MRR@5</th></tr></thead>
+            <tbody>
+              <tr><td>LÃ­nea base (mÃ¡s vendidos)</td><td>0.3537</td><td>0.5799</td><td>0.7211</td><td>0.1673</td><td>0.6667</td><td>0.4991</td></tr>
+              <tr><td>Reglas puras (cob. 72.3%)</td><td>0.5408</td><td>0.6241</td><td>0.6241</td><td>0.1265</td><td>0.5459</td><td>0.5825</td></tr>
+              <tr><td><strong>Recomendador hÃ­brido</strong></td><td><strong>0.5969</strong></td><td><strong>0.7381</strong></td><td><strong>0.7806</strong></td><td><strong>0.1806</strong></td><td><strong>0.7270</strong></td><td><strong>0.6743</strong></td></tr>
+            </tbody>
+          </table>
+        </section>
+
+  <section>
+    <h2>Propuestas Comerciales (Combos / Reacomodo OTC)</h2>
+    <table>
+      <thead><tr><th>#</th><th>Tipo</th><th>Productos</th><th>Lift</th><th>Margen combo</th><th>JustificaciÃ³n</th></tr></thead>
+      <tbody><tr><td>1</td><td>combo_promocional</td><td>Suero oral + Multiversina</td><td>8.04</td><td>Q18.10</td><td>Regla fuerte dentro de la misma categorÃ­a con lift=8.04, confianza=75.8% y soporte=2.98%. Ofrecer paquete con 10% de descuento (precio Q30.60 vs Q34.00 individual), reteniendo Q18.10 de margen de contribuciÃ³n (59.2%).</td></tr><tr><td>2</td><td>reacomodo_con_alerta_farmaceutica</td><td>Vitamina C + Vibranium-C</td><td>6.88</td><td>Q46.00</td><td>Alta co-ocurrencia (lift=6.88, conf=76.2%, soporte=2.62%) y margen conjunto de Q46.00 (55.4%). No se recomienda descuento en combo sino ubicaciÃ³n prÃ³xima con rÃ³tulo informativo de posible duplicidad de principio activo (acido ascorbico) y consulta al farmacÃ©utico.</td></tr><tr><td>3</td><td>reacomodo_anaquel_y_combo</td><td>Antigripal + PaÃ±uelos desechables</td><td>4.26</td><td>Q23.08</td><td>AsociaciÃ³n entre categorÃ­as distintas (antigripal, cuidado personal) con lift=4.26, confianza=94.6% y soporte=12.82%. Colocar en exhibiciÃ³n cruzada y ofrecer paquete con 8% de descuento (precio Q45.08), conservando margen de contribuciÃ³n de Q23.08 por venta.</td></tr><tr><td>4</td><td>combo_promocional</td><td>Antigripal + Jarabe para la tos</td><td>4.09</td><td>Q37.20</td><td>Regla fuerte dentro de la misma categorÃ­a con lift=4.09, confianza=90.9% y soporte=8.98%. Ofrecer paquete con 6% de descuento (precio Q75.20 vs Q80.00 individual), reteniendo Q37.20 de margen de contribuciÃ³n (49.5%).</td></tr></tbody>
+    </table>
+  </section>
+
+        <section>
+          <h2>AnÃ¡lisis Causal de AsociaciÃ³n No Evidente</h2>
+          <p><strong>Vibranium-C â†’ Vitamina C</strong>
+             (lift=6.88, conf=76.2%, soporte=2.62%)</p>
+          <p>Ambos productos comparten el principio activo (acido ascorbico), por lo que se esperarÃ­a sustituciÃ³n y no compra conjunta; sin embargo aparecen juntos en 160 de 6100 ventas (confianza=76.2%, lift=6.88). Indicaciones registradas: Vibranium-C â†’ Fatiga de vibranio; Vitamina C â†’ N/D. Se descarta la promociÃ³n como causa principal: la tasa de co-ocurrencia es 2.26% en ventana promocional vs 2.64% fuera de ella. Se descarta el desabasto como detonante: 0 pedidos &#x27;no_surtido&#x27; o &#x27;parcial&#x27; para ambos productos. Comportamiento mensual estable (promedio 8.89 ventas/mes; pico en 2026-05 con 16, razÃ³n 1.80x). ImplicaciÃ³n clÃ­nica/comercial: responde a un hÃ¡bito persistente de compra complementaria del cliente; se recomienda advertir sobre posible duplicidad de dosis en mostrador/RobotÃ­n en vez de incentivar sobreconsumo con descuentos.</p>
+        </section>
+
+</body>
+</html>
