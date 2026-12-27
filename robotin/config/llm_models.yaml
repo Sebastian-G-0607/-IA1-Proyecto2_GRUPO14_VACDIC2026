@@ -10,8 +10,11 @@ providers:
 
   openrouter:
     label: OpenRouter
-    default_model: z-ai/glm-5.3:free
+    default_model: nvidia/nemotron-3.5-super-vl:free
     models:
+      - nvidia/nemotron-3.5-super-vl:free
+      - nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+      - nvidia/nemotron-3.5-lightning:free
       - z-ai/glm-5.3:free
       - google/gemma-4-31b-it:free
       - nvidia/nemotron-3-ultra-550b-a55b:free
