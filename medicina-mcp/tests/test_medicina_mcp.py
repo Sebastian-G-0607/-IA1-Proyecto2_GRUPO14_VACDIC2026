@@ -458,3 +458,39 @@ async def test_flujo_clinico_seguridad_y_encadenamiento_bd(env_servers: dict[str
         )
         assert alt["ok"] is True
         assert any(a["medicamento_id"] == "acetaminofen" and a["existencias"] == 45 for a in alt["alternativas_disponibles"])
+
+
+def test_build_inventory_sql_filtra_por_sucursal_id_numerico_y_por_nombre() -> None:
+    from medicina_mcp.config import Settings
+    from medicina_mcp.db_client import PharmacyDBClient
+
+    client = PharmacyDBClient(Settings())
+    schema_vista = {
+        "view_names": ["vista_inventario_sucursal"],
+        "view_columns": {
+            "vista_inventario_sucursal": {
+                "producto_id",
+                "producto",
+                "principio_activo",
+                "presentacion",
+                "requiere_receta",
+                "precio_venta",
+                "sucursal_id",
+                "sucursal",
+                "existencias",
+                "fecha",
+            }
+        },
+    }
+
+    sql_id = client._build_inventory_sql(schema_vista, "Acetaminofén", "paracetamol", "2")
+    assert '"sucursal_id" = 2' in sql_id
+    assert "LIKE LOWER('%2%')" not in sql_id
+
+    sql_prefijo = client._build_inventory_sql(schema_vista, "Antigripal", None, "Sucursal 2")
+    assert '"sucursal_id" = 2' in sql_prefijo
+
+    sql_nombre = client._build_inventory_sql(schema_vista, "Antigripal", None, "Zona 10")
+    assert "LOWER(sucursal) LIKE LOWER('%Zona 10%')" in sql_nombre
+    assert '"sucursal_id" =' not in sql_nombre
+
