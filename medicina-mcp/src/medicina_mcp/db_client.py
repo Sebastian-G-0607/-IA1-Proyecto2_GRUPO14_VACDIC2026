@@ -65,6 +65,15 @@ def _norm_match(value: str) -> str:
     return re.sub(r"\s+", " ", strip_accents(value).lower().strip())
 
 
+def _parse_sucursal_id(value: str) -> int | None:
+    """Extrae un ID entero positivo si el parámetro sucursal es numérico o 'Sucursal N'."""
+    match = re.fullmatch(r"(?:sucursal[\s_#-]*|id[\s_#-]*)?(\d+)", value.strip(), re.IGNORECASE)
+    if not match:
+        return None
+    suc_id = int(match.group(1))
+    return suc_id if suc_id > 0 else None
+
+
 def _escape_sql_like(value: str, wildcard_spaces: bool = False) -> str:
     sanitized = value.replace("\x00", "").replace("'", "''")
     sanitized = sanitized.replace("%", "").strip()
@@ -390,7 +399,16 @@ class PharmacyDBClient:
             f"{_quote_ident(fecha_col)}::text AS fecha" if fecha_col else "NULL AS fecha",
         ]
 
-        filters = self._build_where_clauses(prod_col, pa_col, suc_col, medicamento, principio_activo, sucursal)
+        suc_id_col = _quote_ident("sucursal_id") if "sucursal_id" in cols else None
+        filters = self._build_where_clauses(
+            prod_col,
+            pa_col,
+            suc_col,
+            medicamento,
+            principio_activo,
+            sucursal,
+            suc_id_expr=suc_id_col,
+        )
         where_sql = f" WHERE {' AND '.join(filters)}" if filters else ""
         if fecha_col:
             distinct_prefix = f"DISTINCT ON ({_quote_ident(prod_col)}, {_quote_ident(suc_col)}) "
@@ -428,6 +446,7 @@ class PharmacyDBClient:
             medicamento,
             principio_activo,
             sucursal,
+            suc_id_expr="s.sucursal_id",
         )
         where_sql = f" WHERE {' AND '.join(filters)}" if filters else ""
         if has_fecha:
@@ -463,6 +482,8 @@ class PharmacyDBClient:
         medicamento: str,
         principio_activo: str | None,
         sucursal: str | None,
+        *,
+        suc_id_expr: str | None = None,
     ) -> list[str]:
         filters: list[str] = []
         med_clean = _escape_sql_like(medicamento)
@@ -480,9 +501,13 @@ class PharmacyDBClient:
             filters.append("(" + " OR ".join(dict.fromkeys(terms)) + ")")
 
         if sucursal and sucursal.strip():
-            suc_clean = _escape_sql_like(sucursal)
-            if suc_clean:
-                filters.append(f"LOWER({suc_expr}) LIKE LOWER('%{suc_clean}%')")
+            suc_id = _parse_sucursal_id(sucursal)
+            if suc_id is not None and suc_id_expr:
+                filters.append(f"{suc_id_expr} = {suc_id}")
+            else:
+                suc_clean = _escape_sql_like(sucursal)
+                if suc_clean:
+                    filters.append(f"LOWER({suc_expr}) LIKE LOWER('%{suc_clean}%')")
         return filters
 
     async def get_inventory(
