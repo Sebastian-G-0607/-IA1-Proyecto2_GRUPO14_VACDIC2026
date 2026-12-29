@@ -1,6 +1,6 @@
 {
   "configuracion": {
-    "fuente_datos": "sql:02_datos_ejemplo.sql",
+    "fuente_datos": "postgresql://localhost:5432/robotin_farmacia",
     "db_schema": "farmacia",
     "fecha_inicio": null,
     "fecha_corte": null,
@@ -253,27 +253,27 @@
     {
       "nombre": "limpieza",
       "estado": "ok",
-      "duracion_segundos": 1.325
+      "duracion_segundos": 1.0131
     },
     {
       "nombre": "pronostico",
       "estado": "ok",
-      "duracion_segundos": 6.9176
+      "duracion_segundos": 5.0315
     },
     {
       "nombre": "abandono",
       "estado": "ok",
-      "duracion_segundos": 7.7062
+      "duracion_segundos": 4.1511
     },
     {
       "nombre": "reglas",
       "estado": "ok",
-      "duracion_segundos": 0.258
+      "duracion_segundos": 0.1927
     },
     {
       "nombre": "publicacion",
       "estado": "ok",
-      "duracion_segundos": 0.1509
+      "duracion_segundos": 0.0432
     }
   ]
 }
