@@ -1,0 +1,158 @@
+{
+  "version": "2.0.0",
+  "fecha_corte": "2026-11-30",
+  "reglas": [
+    {
+      "antecedents": [
+        {
+          "producto_id": 18,
+          "nombre": "Multiversina",
+          "presentacion": "tabletas 50 mg x 12"
+        }
+      ],
+      "consequents": [
+        {
+          "producto_id": 9,
+          "nombre": "Suero oral",
+          "presentacion": "sobre 1 L"
+        }
+      ],
+      "support": 0.029836,
+      "confidence": 0.758333,
+      "lift": 8.044928
+    },
+    {
+      "antecedents": [
+        {
+          "producto_id": 9,
+          "nombre": "Suero oral",
+          "presentacion": "sobre 1 L"
+        }
+      ],
+      "consequents": [
+        {
+          "producto_id": 18,
+          "nombre": "Multiversina",
+          "presentacion": "tabletas 50 mg x 12"
+        }
+      ],
+      "support": 0.029836,
+      "confidence": 0.316522,
+      "lift": 8.044928
+    },
+    {
+      "antecedents": [
+        {
+          "producto_id": 17,
+          "nombre": "Vibranium-C",
+          "presentacion": "tabletas efervescentes x 10"
+        }
+      ],
+      "consequents": [
+        {
+          "producto_id": 8,
+          "nombre": "Vitamina C",
+          "presentacion": "tabletas efervescentes x 10"
+        }
+      ],
+      "support": 0.02623,
+      "confidence": 0.761905,
+      "lift": 6.875176
+    },
+    {
+      "antecedents": [
+        {
+          "producto_id": 8,
+          "nombre": "Vitamina C",
+          "presentacion": "tabletas efervescentes x 10"
+        }
+      ],
+      "consequents": [
+        {
+          "producto_id": 17,
+          "nombre": "Vibranium-C",
+          "presentacion": "tabletas efervescentes x 10"
+        }
+      ],
+      "support": 0.02623,
+      "confidence": 0.236686,
+      "lift": 6.875176
+    },
+    {
+      "antecedents": [
+        {
+          "producto_id": 7,
+          "nombre": "Pañuelos desechables",
+          "presentacion": "caja x 100"
+        }
+      ],
+      "consequents": [
+        {
+          "producto_id": 5,
+          "nombre": "Antigripal",
+          "presentacion": "sobres x 10"
+        }
+      ],
+      "support": 0.128197,
+      "confidence": 0.945586,
+      "lift": 4.260028
+    },
+    {
+      "antecedents": [
+        {
+          "producto_id": 5,
+          "nombre": "Antigripal",
+          "presentacion": "sobres x 10"
+        }
+      ],
+      "consequents": [
+        {
+          "producto_id": 7,
+          "nombre": "Pañuelos desechables",
+          "presentacion": "caja x 100"
+        }
+      ],
+      "support": 0.128197,
+      "confidence": 0.577548,
+      "lift": 4.260028
+    },
+    {
+      "antecedents": [
+        {
+          "producto_id": 6,
+          "nombre": "Jarabe para la tos",
+          "presentacion": "frasco 120 ml"
+        }
+      ],
+      "consequents": [
+        {
+          "producto_id": 5,
+          "nombre": "Antigripal",
+          "presentacion": "sobres x 10"
+        }
+      ],
+      "support": 0.089836,
+      "confidence": 0.908789,
+      "lift": 4.094251
+    },
+    {
+      "antecedents": [
+        {
+          "producto_id": 5,
+          "nombre": "Antigripal",
+          "presentacion": "sobres x 10"
+        }
+      ],
+      "consequents": [
+        {
+          "producto_id": 6,
+          "nombre": "Jarabe para la tos",
+          "presentacion": "frasco 120 ml"
+        }
+      ],
+      "support": 0.089836,
+      "confidence": 0.404727,
+      "lift": 4.094251
+    }
+  ]
+}

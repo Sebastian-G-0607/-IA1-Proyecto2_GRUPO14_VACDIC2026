@@ -1,0 +1,413 @@
+{
+  "version": "2.0.0",
+  "fecha_corte": "2026-11-30",
+  "algoritmo": "fpgrowth",
+  "nivel_agrupacion": "producto",
+  "total_transacciones": 6100,
+  "transacciones_multilinea": 2454,
+  "tamano_promedio_canasta": 1.4528,
+  "distribucion_tamanos_canasta": {
+    "1": 3646,
+    "2": 2146,
+    "3": 308
+  },
+  "total_reglas": 8,
+  "itemsets_frecuentes": 23,
+  "reglas_candidatas_antes_lift": 8,
+  "reglas_descartadas_lift_le_1": 0,
+  "parametros": {
+    "min_support": 0.01,
+    "min_confidence": 0.2,
+    "min_lift": 1.0,
+    "max_len": 3,
+    "semanas_test": 8,
+    "top_k": 5
+  },
+  "comparacion_niveles": {
+    "producto": {
+      "total_transacciones": 6100,
+      "transacciones_multilinea": 2454,
+      "pct_multilinea": 40.23,
+      "items_unicos": 19,
+      "tamano_promedio": 1.4528,
+      "justificacion_elegida": "Preserva trazabilidad exacta por SKU para validar requiere_receta, existencias en sucursales abiertas, margen de contribución y contrato de marketing-mcp."
+    },
+    "principio_activo": {
+      "total_transacciones": 6100,
+      "transacciones_multilinea": 2447,
+      "pct_multilinea": 40.11,
+      "items_unicos": 17,
+      "tamano_promedio": 1.4503,
+      "alerta_agrupacion": "Varios productos no farmacológicos comparten principio_activo='no aplica' y se colapsan en un solo ítem artificial."
+    },
+    "categoria": {
+      "total_transacciones": 6100,
+      "transacciones_multilinea": 1651,
+      "pct_multilinea": 27.07,
+      "items_unicos": 9,
+      "tamano_promedio": 1.2934,
+      "alerta_agrupacion": "Agrupar por categoría oculta co-ocurrencias dentro de la misma categoría (p. ej. gastrointestinal o vitaminas) y pierde trazabilidad de receta/stock."
+    }
+  },
+  "evaluacion_temporal": {
+    "evaluado": true,
+    "semanas_test": 8,
+    "k": 5,
+    "fecha_corte_train": "2026-10-05",
+    "fecha_inicio_test": "2026-10-06",
+    "fecha_fin_test": "2026-11-30",
+    "transacciones_train": 5478,
+    "transacciones_test_total": 622,
+    "canastas_test_multilinea": 271,
+    "reglas_entrenadas": 8,
+    "linea_base_mas_vendidos": {
+      "total_consultas": 588,
+      "hit_rate_at_1": 0.3537,
+      "hit_rate_at_2": 0.5663,
+      "hit_rate_at_3": 0.5799,
+      "hit_rate_at_5": 0.7211,
+      "precision_at_5": 0.1673,
+      "recall_at_5": 0.6667,
+      "mrr_at_5": 0.4991,
+      "cobertura_consultas": 0.0,
+      "consultas_cubiertas": 0,
+      "hit_rate_at_5_en_cubiertas": 0.0,
+      "productos_receta_recomendados": 0,
+      "productos_sin_stock_recomendados": 0
+    },
+    "reglas_puras": {
+      "total_consultas": 588,
+      "hit_rate_at_1": 0.5408,
+      "hit_rate_at_2": 0.6241,
+      "hit_rate_at_3": 0.6241,
+      "hit_rate_at_5": 0.6241,
+      "precision_at_5": 0.1265,
+      "recall_at_5": 0.5459,
+      "mrr_at_5": 0.5825,
+      "cobertura_consultas": 0.7228,
+      "consultas_cubiertas": 425,
+      "hit_rate_at_5_en_cubiertas": 0.8635,
+      "productos_receta_recomendados": 0,
+      "productos_sin_stock_recomendados": 0
+    },
+    "recomendador_hibrido": {
+      "total_consultas": 588,
+      "hit_rate_at_1": 0.5969,
+      "hit_rate_at_2": 0.7194,
+      "hit_rate_at_3": 0.7381,
+      "hit_rate_at_5": 0.7806,
+      "precision_at_5": 0.1806,
+      "recall_at_5": 0.727,
+      "mrr_at_5": 0.6743,
+      "cobertura_consultas": 0.7228,
+      "consultas_cubiertas": 425,
+      "hit_rate_at_5_en_cubiertas": 0.9294,
+      "productos_receta_recomendados": 0,
+      "productos_sin_stock_recomendados": 0
+    },
+    "comparacion_en_consultas_cubiertas": {
+      "consultas_cubiertas": 425,
+      "hit_rate_at_5_baseline": 0.8471,
+      "hit_rate_at_5_reglas_puras": 0.8635,
+      "mejora_relativa_pct": 1.94
+    },
+    "comparacion_hibrido_vs_baseline": {
+      "delta_hit_rate_at_5_abs": 0.0595,
+      "mejora_hit_rate_at_5_pct": 8.25,
+      "mejora_hit_rate_at_1_pct": 68.76,
+      "mejora_mrr_at_5_pct": 35.1,
+      "supera_linea_base": true,
+      "supera_20pct_en_hit_k": false,
+      "nota_techo_metrico": "Con solo 19 productos en catálogo y baseline Hit@5=0.7211, el techo matemático es 1.0000 (+38.7% máximo posible)."
+    },
+    "validacion_seguridad_cliente": {
+      "baseline_cliente": {
+        "total_consultas": 588,
+        "hit_rate_at_1": 0.3537,
+        "hit_rate_at_2": 0.5663,
+        "hit_rate_at_3": 0.5799,
+        "hit_rate_at_5": 0.7211,
+        "precision_at_5": 0.1673,
+        "recall_at_5": 0.6667,
+        "mrr_at_5": 0.4991,
+        "cobertura_consultas": 0.0,
+        "consultas_cubiertas": 0,
+        "hit_rate_at_5_en_cubiertas": 0.0,
+        "productos_receta_recomendados": 0,
+        "productos_sin_stock_recomendados": 0
+      },
+      "hibrido_cliente": {
+        "total_consultas": 588,
+        "hit_rate_at_1": 0.5969,
+        "hit_rate_at_2": 0.7194,
+        "hit_rate_at_3": 0.7381,
+        "hit_rate_at_5": 0.7806,
+        "precision_at_5": 0.1806,
+        "recall_at_5": 0.727,
+        "mrr_at_5": 0.6743,
+        "cobertura_consultas": 0.7228,
+        "consultas_cubiertas": 425,
+        "hit_rate_at_5_en_cubiertas": 0.9294,
+        "productos_receta_recomendados": 0,
+        "productos_sin_stock_recomendados": 0
+      },
+      "productos_receta_recomendados": 0,
+      "productos_sin_stock_recomendados": 0,
+      "cumple_cero_inseguros": true
+    }
+  },
+  "resumen_filtros_negocio": {
+    "total_reglas": 8,
+    "reglas_aptas_cliente_otc_con_stock": 8,
+    "reglas_con_receta_en_consecuente": 0,
+    "reglas_sin_stock_en_consecuente": 0,
+    "politica_cliente": "fail-closed (excluye requiere_receta=True y existencias_abiertas<=0)"
+  },
+  "propuestas_comerciales": [
+    {
+      "id": 1,
+      "tipo": "combo_promocional",
+      "productos": [
+        {
+          "producto_id": 9,
+          "nombre": "Suero oral",
+          "presentacion": "sobre 1 L",
+          "categoria": "gastrointestinal",
+          "precio_venta": 9.0,
+          "costo": 3.5,
+          "margen_contribucion": 5.5,
+          "margen_pct": 61.11,
+          "existencias_abiertas": 253
+        },
+        {
+          "producto_id": 18,
+          "nombre": "Multiversina",
+          "presentacion": "tabletas 50 mg x 12",
+          "categoria": "gastrointestinal",
+          "precio_venta": 25.0,
+          "costo": 9.0,
+          "margen_contribucion": 16.0,
+          "margen_pct": 64.0,
+          "existencias_abiertas": 207
+        }
+      ],
+      "antecedente_principal": [
+        "Multiversina"
+      ],
+      "consecuente_principal": [
+        "Suero oral"
+      ],
+      "support": 0.029836,
+      "confidence": 0.758333,
+      "lift": 8.044928,
+      "precio_individual_total": 34.0,
+      "costo_total": 12.5,
+      "margen_individual_total": 21.5,
+      "margen_individual_pct": 63.24,
+      "descuento_sugerido_pct": 10.0,
+      "precio_combo_sugerido": 30.6,
+      "margen_combo_sugerido": 18.1,
+      "alerta_duplicidad_principio_activo": [],
+      "justificacion": "Regla fuerte dentro de la misma categoría con lift=8.04, confianza=75.8% y soporte=2.98%. Ofrecer paquete con 10% de descuento (precio Q30.60 vs Q34.00 individual), reteniendo Q18.10 de margen de contribución (59.2%)."
+    },
+    {
+      "id": 2,
+      "tipo": "reacomodo_con_alerta_farmaceutica",
+      "productos": [
+        {
+          "producto_id": 8,
+          "nombre": "Vitamina C",
+          "presentacion": "tabletas efervescentes x 10",
+          "categoria": "vitaminas",
+          "precio_venta": 38.0,
+          "costo": 17.0,
+          "margen_contribucion": 21.0,
+          "margen_pct": 55.26,
+          "existencias_abiertas": 304
+        },
+        {
+          "producto_id": 17,
+          "nombre": "Vibranium-C",
+          "presentacion": "tabletas efervescentes x 10",
+          "categoria": "vitaminas",
+          "precio_venta": 45.0,
+          "costo": 20.0,
+          "margen_contribucion": 25.0,
+          "margen_pct": 55.56,
+          "existencias_abiertas": 254
+        }
+      ],
+      "antecedente_principal": [
+        "Vibranium-C"
+      ],
+      "consecuente_principal": [
+        "Vitamina C"
+      ],
+      "support": 0.02623,
+      "confidence": 0.761905,
+      "lift": 6.875176,
+      "precio_individual_total": 83.0,
+      "costo_total": 37.0,
+      "margen_individual_total": 46.0,
+      "margen_individual_pct": 55.42,
+      "descuento_sugerido_pct": 0.0,
+      "precio_combo_sugerido": 83.0,
+      "margen_combo_sugerido": 46.0,
+      "alerta_duplicidad_principio_activo": [
+        "acido ascorbico"
+      ],
+      "justificacion": "Alta co-ocurrencia (lift=6.88, conf=76.2%, soporte=2.62%) y margen conjunto de Q46.00 (55.4%). No se recomienda descuento en combo sino ubicación próxima con rótulo informativo de posible duplicidad de principio activo (acido ascorbico) y consulta al farmacéutico."
+    },
+    {
+      "id": 3,
+      "tipo": "reacomodo_anaquel_y_combo",
+      "productos": [
+        {
+          "producto_id": 5,
+          "nombre": "Antigripal",
+          "presentacion": "sobres x 10",
+          "categoria": "antigripal",
+          "precio_venta": 35.0,
+          "costo": 16.0,
+          "margen_contribucion": 19.0,
+          "margen_pct": 54.29,
+          "existencias_abiertas": 290
+        },
+        {
+          "producto_id": 7,
+          "nombre": "Pañuelos desechables",
+          "presentacion": "caja x 100",
+          "categoria": "cuidado personal",
+          "precio_venta": 14.0,
+          "costo": 6.0,
+          "margen_contribucion": 8.0,
+          "margen_pct": 57.14,
+          "existencias_abiertas": 271
+        }
+      ],
+      "antecedente_principal": [
+        "Pañuelos desechables"
+      ],
+      "consecuente_principal": [
+        "Antigripal"
+      ],
+      "support": 0.128197,
+      "confidence": 0.945586,
+      "lift": 4.260028,
+      "precio_individual_total": 49.0,
+      "costo_total": 22.0,
+      "margen_individual_total": 27.0,
+      "margen_individual_pct": 55.1,
+      "descuento_sugerido_pct": 8.0,
+      "precio_combo_sugerido": 45.08,
+      "margen_combo_sugerido": 23.08,
+      "alerta_duplicidad_principio_activo": [],
+      "justificacion": "Asociación entre categorías distintas (antigripal, cuidado personal) con lift=4.26, confianza=94.6% y soporte=12.82%. Colocar en exhibición cruzada y ofrecer paquete con 8% de descuento (precio Q45.08), conservando margen de contribución de Q23.08 por venta."
+    },
+    {
+      "id": 4,
+      "tipo": "combo_promocional",
+      "productos": [
+        {
+          "producto_id": 5,
+          "nombre": "Antigripal",
+          "presentacion": "sobres x 10",
+          "categoria": "antigripal",
+          "precio_venta": 35.0,
+          "costo": 16.0,
+          "margen_contribucion": 19.0,
+          "margen_pct": 54.29,
+          "existencias_abiertas": 290
+        },
+        {
+          "producto_id": 6,
+          "nombre": "Jarabe para la tos",
+          "presentacion": "frasco 120 ml",
+          "categoria": "antigripal",
+          "precio_venta": 45.0,
+          "costo": 22.0,
+          "margen_contribucion": 23.0,
+          "margen_pct": 51.11,
+          "existencias_abiertas": 183
+        }
+      ],
+      "antecedente_principal": [
+        "Jarabe para la tos"
+      ],
+      "consecuente_principal": [
+        "Antigripal"
+      ],
+      "support": 0.089836,
+      "confidence": 0.908789,
+      "lift": 4.094251,
+      "precio_individual_total": 80.0,
+      "costo_total": 38.0,
+      "margen_individual_total": 42.0,
+      "margen_individual_pct": 52.5,
+      "descuento_sugerido_pct": 6.0,
+      "precio_combo_sugerido": 75.2,
+      "margen_combo_sugerido": 37.2,
+      "alerta_duplicidad_principio_activo": [],
+      "justificacion": "Regla fuerte dentro de la misma categoría con lift=4.09, confianza=90.9% y soporte=8.98%. Ofrecer paquete con 6% de descuento (precio Q75.20 vs Q80.00 individual), reteniendo Q37.20 de margen de contribución (49.5%)."
+    }
+  ],
+  "asociacion_no_evidente": {
+    "regla": {
+      "antecedente": "Vibranium-C",
+      "consecuente": "Vitamina C",
+      "support": 0.02623,
+      "confidence": 0.761905,
+      "lift": 6.875176
+    },
+    "coocurrencias_totales": 160,
+    "duplicidad_principio_activo": [
+      "acido ascorbico"
+    ],
+    "categorias_distintas": false,
+    "enfermedades_antecedente": [
+      "Fatiga de vibranio"
+    ],
+    "enfermedades_consecuente": [],
+    "evidencia_promocion": {
+      "evaluado": true,
+      "tx_en_promocion": 221,
+      "coocurrencias_en_promocion": 5,
+      "tasa_en_promocion": 0.0226,
+      "tx_fuera_promocion": 5879,
+      "coocurrencias_fuera_promocion": 155,
+      "tasa_fuera_promocion": 0.0264,
+      "explica_la_regla": false
+    },
+    "evidencia_desabasto": {
+      "evaluado": true,
+      "pedidos_fallidos_relacionados": 0,
+      "explica_la_regla": false
+    },
+    "distribucion_mensual": {
+      "2025-06": 6,
+      "2025-07": 12,
+      "2025-08": 10,
+      "2025-09": 6,
+      "2025-10": 7,
+      "2025-11": 5,
+      "2025-12": 4,
+      "2026-01": 11,
+      "2026-02": 5,
+      "2026-03": 12,
+      "2026-04": 9,
+      "2026-05": 16,
+      "2026-06": 10,
+      "2026-07": 14,
+      "2026-08": 10,
+      "2026-09": 11,
+      "2026-10": 8,
+      "2026-11": 4
+    },
+    "promedio_mensual": 8.89,
+    "mes_pico": "2026-05",
+    "ventas_mes_pico": 16,
+    "razon_pico_vs_promedio": 1.8,
+    "conclusion_causal": "Ambos productos comparten el principio activo (acido ascorbico), por lo que se esperaría sustitución y no compra conjunta; sin embargo aparecen juntos en 160 de 6100 ventas (confianza=76.2%, lift=6.88). Indicaciones registradas: Vibranium-C → Fatiga de vibranio; Vitamina C → N/D. Se descarta la promoción como causa principal: la tasa de co-ocurrencia es 2.26% en ventana promocional vs 2.64% fuera de ella. Se descarta el desabasto como detonante: 0 pedidos 'no_surtido' o 'parcial' para ambos productos. Comportamiento mensual estable (promedio 8.89 ventas/mes; pico en 2026-05 con 16, razón 1.80x). Implicación clínica/comercial: responde a un hábito persistente de compra complementaria del cliente; se recomienda advertir sobre posible duplicidad de dosis en mostrador/Robotín en vez de incentivar sobreconsumo con descuentos."
+  },
+  "tiempo_ejecucion_seg": 0.1925
+}
